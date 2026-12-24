@@ -98,7 +98,7 @@ body.dark .side-items a{color:var(--tx)}
 table{width:100%;border-collapse:collapse}
 th{background:var(--bg);color:#52606b;font-size:12px;text-align:right;padding:11px 12px;white-space:nowrap}
 body.dark th{color:var(--mu)}
-td{padding:11px 12px;border-bottom:1px solid var(--bd);vertical-align:middle}
+td{padding:11px 12px;border-bottom:1px solid var(--bd);vertical-align:middle;white-space:nowrap}
 tr:last-child td{border-bottom:0}
 .tw{overflow:auto;border:1px solid var(--bd);border-radius:14px;background:var(--card)}
 .empty{text-align:center;color:var(--mu);padding:50px 10px}

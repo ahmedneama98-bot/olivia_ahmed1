@@ -32,7 +32,7 @@ function seed() {
   const sup = [['دار السلام', 7], ['mina pharmacy', 60], ['mirna', 5], ['ابن سينا', 9], ['التركيات', 0], ['الماسه', 4], ['تجهيزات الشارقه', 0], ['دكتور ايوب', 187], ['دهب الاسود', 50], ['سما كركوك', 13], ['فرج', 8], ['الشفاء للأدوية', 22], ['النور', 11]];
   const suppliers = sup.map((s, i) => ({ id: 's' + (i + 1), name: s[0], products: s[1], contact: '', phone: '' }));
   const inv = [[1, 1, '87675656', 475456, 0], [2, 4, '12354566', 1584000, 0], [3, 9, '908998', 187902, 187902], [4, 10, '509582', 405377, 0], [5, 6, '0440890', 118010, 118010],
-    [6, 8, '132123', 2873914, 2873914], [7, 2, '88888', 336526, 0], [8, 3, '76869', 340000, 0], [9, 9, '45511', 99960, 99960], [10, 10, '60231', 8000, 8000], [11, 11, '30912', 258500, 0], [12, 1, '90210', 102942, 0], [13, 12, '11876', 0, 0]];
+    [6, 8, '132123', 2873914, 2873914], [7, 2, '88888', 336526, 0], [8, 3, '76869', 340000, 0], [9, 9, '45511', 99960, 0], [10, 10, '60231', 8000, 0], [11, 11, '30912', 258500, 0], [12, 1, '90210', 102942, 0], [13, 12, '11876', 0, 0]];
   const purchases = inv.map((r, i) => ({ id: 'p' + r[0], no: r[2], supplierId: 's' + r[1], employee: 'مدير النظام', total: r[3], paid: r[4], date: dstr(-3 - i * 4) }));
   purchases[0].supplierId = 's9'; purchases[11].supplierId = 's1'; purchases[0].no = '87675656';
   return {
@@ -52,7 +52,7 @@ function seed() {
 }
 
 const Store = {
-  key: 'olivia_db_v1', db: null,
+  key: 'olivia_db_v2', db: null,
   load() { try { this.db = JSON.parse(localStorage.getItem(this.key)); } catch (e) { this.db = null; } if (!this.db || this.db.v !== 1) { this.db = seed(); this.save(); } },
   save() { try { localStorage.setItem(this.key, JSON.stringify(this.db)); } catch (e) { } },
   reset() { this.db = seed(); this.save(); },
