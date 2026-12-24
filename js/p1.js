@@ -171,18 +171,19 @@ Actions.saleReturn = el => {
 
 /* ================= Inventory ================= */
 const INV_ITEMS = [{ id: 'overview', label: 'نظرة عامة', ico: '📊' }, { id: 'list', label: 'قائمة المخزن', ico: '🗄' }, { id: 'add', label: 'إضافة صنف جديد', ico: '➕' }, { id: 'waste', label: 'الهدر والخسائر', ico: '⚠' },
-  { id: 'monitor', label: 'مراقبة الأدوية', ico: '📈' }, { id: 'locations', label: 'مواقع الخزن', ico: '📍' }, { id: 'io', label: 'استيراد وتصدير', ico: '⇅' }, { id: 'settings', label: 'إعدادات المخزن', ico: '⚙' }];
+  { id: 'monitor', label: 'مراقبة الأدوية', ico: '📈' }, { id: 'locations', label: 'مواقع الخزن', ico: '📍' }, { id: 'io', label: 'استيراد وتصدير', ico: '⇅' }, { id: 'settings', label: 'إعدادات المخزن', ico: '⚙' }, { id: 'alerts', label: 'التنبيهات الذكية', ico: '🔔' }, { id: 'branches', label: 'مخزون الفروع', ico: '🏬' }];
 function medForm(m = {}) {
   const db = Store.db;
   return `<div class="frow">${UI.field('اسم الدواء', 'name', { value: m.name, required: 1 })}${UI.field('الباركود', 'barcode', { value: m.barcode || '' })}</div>
   <div class="frow">${UI.field('النوع', 'type', { value: m.type || 'حبوب', options: ['حبوب', 'كبسول', 'شراب', 'حقن', 'كريم', 'بخاخ', 'محلول', 'أقراص مص'] })}${UI.field('اللون', 'color', { type: 'color', value: m.color || '#10b981' })}</div>
+  <div class="frow">${UI.field('المادة الفعالة', 'ingredient', { value: m.ingredient || '', ph: 'paracetamol' })}<div></div></div>
   <div class="frow">${UI.field('الكمية', 'qty', { type: 'number', value: m.qty ?? 0, min: 0, required: 1 })}${UI.field('الحد الأدنى', 'min', { type: 'number', value: m.min ?? db.settings.minQty, min: 0 })}</div>
   <div class="frow">${UI.field('سعر البيع', 'price', { type: 'number', value: m.price ?? '', required: 1, min: 0 })}${UI.field('سعر الشراء (التكلفة)', 'cost', { type: 'number', value: m.cost ?? '', required: 1, min: 0 })}</div>
   <div class="frow">${UI.field('تاريخ الانتهاء', 'expiry', { type: 'date', value: m.expiry || dstr(365), required: 1 })}${UI.field('موقع الخزن', 'location', { value: m.location || db.locations[0], options: db.locations })}</div>
   ${UI.field('المورد', 'supplier', { value: m.supplier || db.suppliers[0].id, options: db.suppliers.map(s => [s.id, s.name]) })}`;
 }
 function saveMed(v, id) {
-  const db = Store.db, d = { name: v.name.trim(), barcode: v.barcode.trim() || '622' + Math.floor(1e9 + Math.random() * 9e9), type: v.type, color: v.color, qty: Number(v.qty), min: Number(v.min), price: Number(v.price), cost: Number(v.cost), expiry: v.expiry, location: v.location, supplier: v.supplier };
+  const db = Store.db, d = { name: v.name.trim(), barcode: v.barcode.trim() || '622' + Math.floor(1e9 + Math.random() * 9e9), type: v.type, color: v.color, qty: Number(v.qty), min: Number(v.min), price: Number(v.price), cost: Number(v.cost), expiry: v.expiry, location: v.location, supplier: v.supplier, ingredient: (v.ingredient || '').trim().toLowerCase() };
   if (id) { Object.assign(medOf(id), d); Store.log('تعديل صنف', d.name); } else { db.meds.unshift({ id: 'm' + uid(), wasted: false, ...d }); Store.log('إضافة صنف', d.name); }
   save(); UI.toast('تم حفظ الصنف'); return true;
 }
@@ -199,10 +200,11 @@ Pages.inventory = {
       return head + `<div class="card"><div class="page-head" style="align-items:flex-start"><div style="display:flex;gap:12px;align-items:center"><div class="sico c-g" style="width:52px;height:52px;border-radius:14px;display:grid;place-items:center;font-size:22px;background:var(--g);color:#fff">🗄</div><div><h2 style="margin:0">نظرة عامة على المخزن</h2><small style="color:var(--mu)">ملخص حالة المخزون والأدوية</small></div></div>
         <div class="search" style="max-width:280px"><input id="q-iq" data-enter="invQuick" placeholder="بحث سريع..."><span>🔍</span></div></div>
         <div class="grid g4" style="margin-bottom:12px">
-          ${UI.stat('📦', 'c-b', 'إجمالي الأصناف', i.total, `معروض ${i.total} بعد الفلترة`, 'row')}${UI.stat('✔', 'c-g', 'أصناف متوفرة', `<span class="t-g">${i.ok}</span>`, 'مخزون كافٍ', 'row')}
-          ${UI.stat('📉', 'c-o', 'مخزون منخفض', `<span class="t-o">${i.low}</span>`, 'أقل من الحد الأدنى', 'row')}${UI.stat('🚫', 'c-r', 'نفاد المخزون', `<span class="t-r">${i.out}</span>`, 'بحاجة لإعادة طلب', 'row')}
+          ${UI.stat('📦', 'c-b', 'إجمالي الأصناف', int(i.total), `معروض ${db.meds.length} بعد الفلترة`, 'row')}${UI.stat('✔', 'c-g', 'أصناف متوفرة', `<span class="t-g">${i.ok}</span>`, 'مخزون كافٍ', 'row')}
+          ${UI.stat('📉', 'c-o', 'مخزون منخفض', `<span class="t-o">${i.low}</span>`, 'أقل من الحد الأدنى', 'row')}${UI.stat('🚫', 'c-r', 'نفاد المخزون', `<span class="t-r">${int(i.out)}</span>`, 'بحاجة لإعادة طلب', 'row')}</div>
+        <div class="grid inv-row2" style="margin-bottom:12px">
           ${UI.stat('⛔', 'c-r', 'منتهية الصلاحية', `<span class="t-r">${i.expired}</span>`, 'بحاجة للسحب', 'row')}${UI.stat('⌛', 'c-o', 'قريبة الانتهاء', `<span class="t-o">${i.near}</span>`, 'خلال ' + db.settings.nearDays + ' يوم', 'row')}
-          ${UI.stat('🖼', 'c-p', 'أصناف تالفة', `<span class="t-p">${db.meds.filter(m => m.wasted).length}</span>`, 'خارج البيع', 'row')}${UI.stat('👛', 'c-g', 'قيمة المخزون', `<span class="t-g">${fmt(i.value)}</span>`, 'حسب فواتير الشراء', 'row')}</div>
+          ${UI.stat('🖼', 'c-p', 'أصناف تالفة', `<span class="t-p">${i.damaged}</span>`, 'خارج البيع', 'row')}${UI.stat('👛', 'c-g', 'قيمة المخزون', `<span class="t-g">${fmt(i.value)}</span>`, 'حسب فواتير الشراء', 'row')}</div>
         <div class="card" style="margin-bottom:12px"><div class="page-head"><b>〰 صحة المخزون</b><span class="badge b-g">${(i.ok / tot * 100).toFixed(1)}% متوفر</span></div>
           <div class="progress"><i style="background:#10b981;width:${w(i.ok - i.near)}"></i><i style="background:#3b82f6;width:${w(i.near)}"></i><i style="background:#f59e0b;width:${w(i.low)}"></i><i style="background:#ef4444;width:${w(i.out)}"></i><i style="background:#991b1b;width:${w(i.expired)}"></i></div>
           <div class="legend"><span><i style="background:#10b981"></i>متوفر (${i.ok - i.near})</span><span><i style="background:#f59e0b"></i>منخفض (${i.low})</span><span><i style="background:#ef4444"></i>نفاد (${i.out})</span><span><i style="background:#991b1b"></i>منتهي الصلاحية (${i.expired})</span></div></div>
@@ -212,7 +214,7 @@ Pages.inventory = {
       const q = (st.q ?? App.draft.invq ?? '').toLowerCase(), f = st.f || 'all';
       let ms = db.meds.filter(m => (m.name.toLowerCase().includes(q) || m.barcode.includes(q)) && (f === 'all' || D.medState(m) === f));
       const rows = ms.slice(0, 200).map(m => [`<b>${esc(m.name)}</b><br><small style="color:var(--mu)">${esc(D.supName(m.supplier))}</small>`, m.barcode, esc(m.type), `<b>${m.qty}</b>`, fmt(m.price), fmt(m.cost), m.expiry, esc(m.location), stateBadge(D.medState(m)),
-        `<button class="ibtn c-g" title="إضافة كمية" data-act="medStock" data-id="${m.id}">＋</button><button class="ibtn c-o" data-act="medEdit" data-id="${m.id}">✎</button><button class="ibtn c-r" data-act="medDel" data-id="${m.id}">🗑</button>`]);
+        `<button class="ibtn c-b" title="بدائل" data-act="medAlt" data-id="${m.id}">⇄</button><button class="ibtn c-p" title="طباعة ملصق باركود" data-act="labelPrint" data-id="${m.id}">▦</button><button class="ibtn c-g" title="إضافة كمية" data-act="medStock" data-id="${m.id}">＋</button><button class="ibtn c-o" data-act="medEdit" data-id="${m.id}">✎</button><button class="ibtn c-r" data-act="medDel" data-id="${m.id}">🗑</button>`]);
       return head + `<div class="toolbar">${UI.search('q', 'ابحث بالاسم أو الباركود...', { q: st.q ?? App.draft.invq ?? '' })}<select class="sel" style="width:170px" data-model="f">${[['all', 'كل الحالات'], ['ok', 'متوفر'], ['near', 'قريب الانتهاء'], ['low', 'منخفض'], ['out', 'نفد'], ['expired', 'منتهي']].map(o => `<option value="${o[0]}" ${f === o[0] ? 'selected' : ''}>${o[1]}</option>`).join('')}</select><button class="btn primary" data-act="medAdd">＋ إضافة صنف</button></div>
         ${UI.table(['الدواء', 'الباركود', 'النوع', 'الكمية', 'سعر البيع', 'التكلفة', 'الانتهاء', 'الموقع', 'الحالة', 'إجراءات'], rows, 'لا توجد أصناف مطابقة')}<p style="color:var(--mu)">عدد النتائج: ${ms.length}</p>`;
     }

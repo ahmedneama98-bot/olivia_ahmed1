@@ -33,7 +33,7 @@ Actions.patRec = el => { const p = Store.db.patients.find(x => x.id === el.datas
 const PERIODS = [['today', 'اليوم'], ['week', 'هذا الأسبوع'], ['month', 'هذا الشهر'], ['year', 'هذا العام'], ['all', 'كل الوقت'], ['custom', 'مخصص']];
 Pages.reports = {
   side(sub) {
-    return UI.side({ tab: 'reports', icon: '📊', title: 'مركز التقارير', sub: 'التقارير والتحليلات', items: [{ id: 'overview', label: 'نظرة عامة', ico: '📊' }, { id: 'inventory', label: 'تقارير المخزون', ico: '📦' }, { id: 'financial', label: 'التقارير المالية', ico: '💰' }, { id: 'credit', label: 'تقارير الآجل', ico: '🕘' }, { id: 'staff', label: 'الموظفون والنظام', ico: '👥' }], cur: sub || 'overview' });
+    return UI.side({ tab: 'reports', icon: '📊', title: 'مركز التقارير', sub: 'التقارير والتحليلات', items: [{ id: 'overview', label: 'نظرة عامة', ico: '📊' }, { id: 'inventory', label: 'تقارير المخزون', ico: '📦' }, { id: 'financial', label: 'التقارير المالية', ico: '💰' }, { id: 'profit', label: 'الأرباح والأصناف', ico: '🏆' }, { id: 'credit', label: 'تقارير الآجل', ico: '🕘' }, { id: 'staff', label: 'الموظفون والنظام', ico: '👥' }], cur: sub || 'overview' });
   },
   main(sub, arg, st) {
     const db = Store.db, pk = st.period || 'today';
@@ -42,7 +42,7 @@ Pages.reports = {
     const pr = D.profit(f);
     const bar = `<div class="toolbar">${PERIODS.map(p => `<span class="chip ${pk === p[0] ? 'on' : ''}" data-act="setSt" data-k="period" data-v="${p[0]}">${p[1]}</span>`).join('')}${pk === 'custom' ? `<input class="inp" type="date" data-model="from" value="${st.from || ''}" style="width:auto"><input class="inp" type="date" data-model="to" value="${st.to || ''}" style="width:auto">` : ''}</div>`;
     if (!sub || sub === 'overview') {
-      const credit = db.sales.filter(s => s.type === 'credit' && !s.paid && !s.returned).reduce((a, s) => a + s.total, 0);
+      const credit = db.sales.filter(s => s.type === 'credit' && !s.returned).reduce((a, s) => a + D.owed(s), 0);
       return `<div class="page-head"><h2>مركز التقارير</h2></div>${bar}
       <div class="grid g3" style="margin:14px 0">${UI.stat('💵', 'c-g', 'سيولة المبيعات', cur(Store.box('sales').balance))}${UI.stat('📈', 'c-b', 'إيرادات الفترة', cur(pr.revenue))}${UI.stat('📉', 'c-r', 'المصاريف التشغيلية', cur(pr.exp))}${UI.stat('🔄', 'c-o', 'المبالغ المدورة', cur(credit))}${UI.stat('🧾', 'c-p', 'عدد العمليات', pr.count)}${UI.stat('📦', 'c-t', 'أصناف مباعة', pr.items)}</div>
       <div class="note">ℹ️ طريقة احتساب الربح: الربح = إيرادات المبيعات − تكلفة الأصناف المباعة − المصاريف التشغيلية. صافي الربح للفترة: <b>${fmt(pr.net)} د.ع</b></div>
@@ -119,7 +119,7 @@ const HELP = {
   net: ['الشبكة وربط الأجهزة', [['هل يعمل النظام بدون إنترنت؟', 'نعم، يعمل بالكامل محلياً ويحفظ البيانات في المتصفح.']]]
 };
 Pages.help = {
-  side(sub) { return UI.side({ tab: 'help', icon: '❓', title: 'مركز المساعدة', sub: 'دليل سريع', items: Object.entries(HELP).map(([k, v]) => ({ id: k, label: v[0], ico: '📘' })), cur: sub || 'sales' }); },
+  side(sub) { return UI.side({ tab: 'help', icon: '❓', title: 'مركز المساعدة', sub: 'دليل سريع', items: [...Object.entries(HELP).map(([k, v]) => ({ id: k, label: v[0], ico: '📘' })), { id: 'system', label: 'إعدادات النظام والنسخ الاحتياطي', ico: '⚙' }], cur: sub || 'sales' }); },
   main(sub, arg, st) {
     const key = HELP[sub] ? sub : 'sales', q = (st.q || '').toLowerCase();
     const items = q ? Object.values(HELP).flatMap(h => h[1]).filter(f => (f[0] + f[1]).toLowerCase().includes(q)) : HELP[key][1];
@@ -133,7 +133,7 @@ function empForm(e = {}) {
   return `<div class="frow">${UI.field('الاسم', 'name', { value: e.name, required: 1 })}${UI.field('اسم المستخدم', 'username', { value: e.username || '', required: 1 })}</div><div class="frow">${UI.field('المنصب', 'role', { value: e.role || '' })}${UI.field('الهاتف', 'phone', { value: e.phone || '' })}</div>${UI.field('الراتب', 'salary', { type: 'number', value: e.salary ?? 0, min: 0 })}${UI.field('الحالة', 'active', { options: [['1', 'نشط'], ['0', 'غير نشط']], value: e.active === false ? '0' : '1' })}`;
 }
 Pages.employees = {
-  side(sub) { return UI.side({ tab: 'employees', icon: '👥', title: 'إدارة الموظفين', sub: 'الموظفون والرواتب', items: [{ id: 'overview', label: 'نظرة عامة', ico: '📊' }, { id: 'list', label: 'قائمة الموظفين', ico: '👥' }, { id: 'salaries', label: 'الرواتب', ico: '💰' }, { id: 'reports', label: 'التقارير', ico: '📈' }, { id: 'attendance', label: 'سجل الحضور', ico: '🗓' }], cur: sub || 'overview', footer: '<button class="btn primary block" data-act="empAdd">＋ موظف جديد</button>' }); },
+  side(sub) { return UI.side({ tab: 'employees', icon: '👥', title: 'إدارة الموظفين', sub: 'الموظفون والرواتب', items: [{ id: 'overview', label: 'نظرة عامة', ico: '📊' }, { id: 'list', label: 'قائمة الموظفين', ico: '👥' }, { id: 'salaries', label: 'الرواتب', ico: '💰' }, { id: 'reports', label: 'التقارير', ico: '📈' }, { id: 'attendance', label: 'سجل الحضور', ico: '🗓' }, { id: 'users', label: 'المستخدمون والصلاحيات', ico: '🔐' }], cur: sub || 'overview', footer: '<button class="btn primary block" data-act="empAdd">＋ موظف جديد</button>' }); },
   main(sub) {
     const db = Store.db, es = db.employees, act = es.filter(e => e.active).length;
     if (sub === 'list') return `<div class="page-head"><h2>قائمة الموظفين</h2><button class="btn primary" data-act="empAdd">＋ موظف جديد</button></div>` + UI.table(['الاسم', 'المستخدم', 'المنصب', 'الهاتف', 'الراتب', 'الحالة', 'إجراءات'], es.map(e => [`<b>${esc(e.name)}</b>`, esc(e.username), esc(e.role || '-'), esc(e.phone || '-'), fmt(e.salary), e.active ? '<span class="badge b-g">نشط</span>' : '<span class="badge b-r">غير نشط</span>', `<button class="ibtn c-g" data-act="empEdit" data-id="${e.id}">✎</button><button class="ibtn c-r" data-act="empDel" data-id="${e.id}">🗑</button>`]));

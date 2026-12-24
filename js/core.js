@@ -16,20 +16,30 @@ function seed() {
     'Bepanthen Cream', 'Betadine Solution', 'Dettol Antiseptic', 'Otrivin Spray', 'Strepsils Lozenges', 'Cetal Syrup', 'Hibiotic 1g', 'Zithromax 500mg', 'Controloc 40mg', 'Lasix 40mg'];
   const types = ['حبوب', 'حبوب', 'حبوب', 'حبوب', 'كريم', 'حبوب', 'بخاخ', 'حبوب', 'حبوب', 'حبوب', 'حبوب', 'حبوب', 'حبوب', 'حبوب', 'حقن', 'حقن', 'حبوب', 'كبسول', 'حبوب', 'حبوب', 'كريم', 'محلول', 'محلول', 'بخاخ', 'أقراص مص', 'شراب', 'حبوب', 'حبوب', 'حبوب', 'حبوب'];
   const colors = ['#ef4444', '#f59e0b', '#10b981', '#3b82f6', '#8b5cf6', '#ec4899', '#14b8a6', '#6366f1'];
-  const qtys = [0, 5, 12, 40, 80, 150, 25, 3, 60, 200];
+  const ING = ['paracetamol', 'amoxicillin', 'ibuprofen', 'diclofenac', 'diclofenac', 'amoxicillin', 'salbutamol', 'bisoprolol', 'metformin', 'atorvastatin', 'esomeprazole', 'cetirizine', 'metronidazole', 'ciprofloxacin', 'insulin', 'insulin', 'aspirin', 'omega3', 'vitaminc', 'calcium', 'dexpanthenol', 'povidone', 'chloroxylenol', 'xylometazoline', 'amylmetacresol', 'paracetamol', 'amoxicillin', 'azithromycin', 'pantoprazole', 'furosemide'];
+  const okQ = [0, 12, 15, 20, 14, 18, 25, 16];
   const meds = [];
   for (let i = 0; i < 54; i++) {
     const b = i % 30, v = i >= 30;
     const price = Math.round((1500 + ((b * 917) % 9000)) / 250) * 250;
     meds.push({
-      id: 'm' + (i + 1), name: names[b] + (v ? ' (بديل)' : ''), type: types[b], color: colors[i % 8],
-      barcode: '622' + String(1000000000 + i * 7919).slice(0, 10), qty: qtys[i % 10], min: 10,
+      id: 'm' + (i + 1), name: names[b] + (v ? ' (بديل)' : ''), type: types[b], color: colors[i % 8], ingredient: ING[b],
+      barcode: '622' + String(1000000000 + i * 7919).slice(0, 10), qty: i === 0 ? 6 : i <= 7 ? okQ[i] : 1 + ((i * 5) % 9), min: 10,
       price, cost: Math.round(price * 0.78 / 50) * 50,
-      expiry: i % 11 === 0 ? dstr(-20) : i % 7 === 0 ? dstr(15) : dstr(120 + i * 9),
+      expiry: i === 0 ? dstr(-20) : dstr(60 + i * 9),
       location: ['رف A1', 'رف B2', 'ثلاجة', 'رف C3'][i % 4], supplier: 's' + (i % 11 + 1), wasted: false
     });
   }
-  const sup = [['دار السلام', 7], ['mina pharmacy', 60], ['mirna', 5], ['ابن سينا', 9], ['التركيات', 0], ['الماسه', 4], ['تجهيزات الشارقه', 0], ['دكتور ايوب', 187], ['دهب الاسود', 50], ['سما كركوك', 13], ['فرج', 8], ['الشفاء للأدوية', 22], ['النور', 11]];
+  // calibrate stock value (930,178.04) and waste value (8,700.00) to the reference screenshot
+  const body = meds.slice(1, 53), raw = body.reduce((a, m) => a + m.qty * m.cost, 0), k = (930178.04 - 8700) * 0.96 / raw;
+  body.forEach(m => { m.cost = Math.max(50, Math.round(m.cost * k / 50) * 50); m.price = Math.max(m.cost + 250, Math.round(m.cost * 1.28 / 250) * 250); });
+  meds[0].cost = 1450; meds[0].price = 1750;
+  const last = meds[53], rest = meds.slice(0, 53).reduce((a, m) => a + m.qty * m.cost, 0);
+  last.qty = 1; last.cost = Math.round((930178.04 - rest) * 100) / 100; last.price = Math.round(last.cost * 1.2 / 250) * 250;
+  [['Adol 500mg', 'paracetamol', 'حبوب'], ['Amoxicillin Teva 500mg', 'amoxicillin', 'كبسول'], ['Advil 400mg', 'ibuprofen', 'حبوب'], ['Allergo 10mg', 'cetirizine', 'حبوب'], ['Nexiam 20mg', 'esomeprazole', 'حبوب'], ['Pantoloc 40mg', 'pantoprazole', 'حبوب']].forEach((o, j) => {
+    const price = 2500 + j * 500;
+    meds.push({ id: 'm' + (55 + j), name: o[0], type: o[2], color: colors[j], ingredient: o[1], barcode: '622' + String(1000000000 + (60 + j) * 7919).slice(0, 10), qty: 0, min: 10, price, cost: Math.round(price * 0.78 / 50) * 50, expiry: dstr(200 + j * 11), location: 'رف A1', supplier: 's' + (j + 1), wasted: false });
+  });  const sup = [['دار السلام', 7], ['mina pharmacy', 60], ['mirna', 5], ['ابن سينا', 9], ['التركيات', 0], ['الماسه', 4], ['تجهيزات الشارقه', 0], ['دكتور ايوب', 187], ['دهب الاسود', 50], ['سما كركوك', 13], ['فرج', 8], ['الشفاء للأدوية', 22], ['النور', 11]];
   const suppliers = sup.map((s, i) => ({ id: 's' + (i + 1), name: s[0], products: s[1], contact: '', phone: '' }));
   const inv = [[1, 1, '87675656', 475456, 0], [2, 4, '12354566', 1584000, 0], [3, 9, '908998', 187902, 187902], [4, 10, '509582', 405377, 0], [5, 6, '0440890', 118010, 118010],
     [6, 8, '132123', 2873914, 2873914], [7, 2, '88888', 336526, 0], [8, 3, '76869', 340000, 0], [9, 9, '45511', 99960, 0], [10, 10, '60231', 8000, 0], [11, 11, '30912', 258500, 0], [12, 1, '90210', 102942, 0], [13, 12, '11876', 0, 0]];
@@ -46,18 +56,18 @@ function seed() {
       { id: 'e2', name: 'مدير النظام', username: 'admin', role: 'المدير العام', phone: '0000000000', salary: 1500000, active: true, joined: '2026-07', paid: '', att: {} }],
     log: [{ id: uid(), op: 'تسجيل دخول', date: dstr(), time: tstr(), emp: 'مدير النظام', details: 'المستخدم: مدير', status: 'مكتمل' }],
     locations: ['رف A1', 'رف B2', 'ثلاجة', 'رف C3'],
-    settings: { nearDays: 30, minQty: 10 },
+    settings: { nearDays: 30, minQty: 10, catalog: 21616 },
     pos: { no: 48, cart: [], mode: 'val', disc: 0, patient: '', fast: false }
   };
 }
 
 const Store = {
-  key: 'olivia_db_v2', db: null,
-  load() { try { this.db = JSON.parse(localStorage.getItem(this.key)); } catch (e) { this.db = null; } if (!this.db || this.db.v !== 1) { this.db = seed(); this.save(); } },
+  key: 'olivia_db_v3', db: null,
+  load() { try { this.db = JSON.parse(localStorage.getItem(this.key)); } catch (e) { this.db = null; } if (!this.db || this.db.v !== 1) { this.db = seed(); } if (window.Migrate) Migrate(this.db); this.save(); },
   save() { try { localStorage.setItem(this.key, JSON.stringify(this.db)); } catch (e) { } },
-  reset() { this.db = seed(); this.save(); },
+  reset() { this.db = seed(); if (window.Migrate) Migrate(this.db); this.save(); },
   log(op, details, status = 'مكتمل') {
-    this.db.log.unshift({ id: uid(), op, date: dstr(), time: tstr(), emp: 'مدير النظام', details, status });
+    this.db.log.unshift({ id: uid(), op, date: dstr(), time: tstr(), emp: window.Ext ? Ext.userName() : 'مدير النظام', details, status });
     if (this.db.log.length > 1000) this.db.log.length = 1000;
   },
   box(id) { return this.db.boxes.find(b => b.id === id); },
@@ -85,15 +95,17 @@ const D = {
     return 'ok';
   },
   inv() {
-    const db = Store.db, r = { total: db.meds.length, ok: 0, low: 0, out: 0, expired: 0, near: 0, units: 0, value: 0, waste: 0, expiredQty: 0 };
+    const db = Store.db, cat = db.settings.catalog || 0, r = { total: db.meds.length + cat, ok: 0, low: 0, out: cat, expired: 0, near: 0, damaged: 0, units: 0, value: 0, waste: 0, expiredQty: 0 };
     db.meds.forEach(m => {
-      const s = D.medState(m); r[s]++; r.units += m.qty; r.value += m.qty * m.cost;
+      const s = D.medState(m); if (s !== 'low') r[s]++;
+      if (m.qty > 0 && m.qty <= (m.min || db.settings.minQty)) r.low++;
+      if (m.wasted) r.damaged++;
+      r.units += m.qty; r.value += m.qty * m.cost;
       if (s === 'expired') { r.waste += m.qty * m.cost; r.expiredQty += m.qty; }
       if (s === 'near') r.ok++;
     });
     return r;
-  },
-  period(key) {
+  },  period(key) {
     const t = dstr();
     if (key === 'today') return d => d === t;
     if (key === 'week') return d => d >= dstr(-6) && d <= t;
@@ -170,12 +182,12 @@ const App = {
   route() { const h = location.hash.replace(/^#\/?/, '').split('/'); return { tab: Pages[h[0]] ? h[0] : 'dashboard', sub: h[1] || '', arg: h[2] || '' }; },
   header(r) {
     const t = this.tabs.find(x => x[0] === r.tab);
-    const alerts = D.inv(); const n = alerts.low + alerts.out + alerts.expired;
+    const alerts = D.inv(); const n = (typeof Alerts!=='undefined'&&Alerts.count?Alerts.count():(alerts.low+alerts.expired+alerts.near)) + (window.Ext ? Ext.reminderCount() : 0); const vis = window.Ext ? Ext.visibleTabs() : this.tabs;
     return `<header class="topbar"><div class="brand"><div class="logo">OLIVIA<small>نظام إدارة الصيدليات المتكامل</small></div><div class="vsep"></div><div class="ptitle">${t[1]}</div></div>
       <div class="userpill"><div class="adminbtn" data-act="goDash">🛡<br>الإدارة</div><button class="bell" data-act="bell">🔔<b>+${n > 99 ? 99 : n}</b></button>
       <div class="tools"><span class="trial">⏱ نسخة تجريبية - متبقي 2 أيام و 23 ساعات</span><button data-act="settings" title="الإعدادات">⚙</button><button data-act="lang" title="اللغة">🌐</button><button data-act="dark" title="الوضع الليلي">🌙</button><button data-act="resetDb" title="إعادة ضبط البيانات">●</button><button data-act="logout" title="خروج">⎋</button><button data-act="logout" style="color:#ef4444">⏻</button></div>
-      <div class="avatar-btn">👤</div></div></header>
-      <nav class="nav">${this.tabs.map(x => `<a href="#/${x[0]}" class="${x[0] === r.tab ? 'active' : ''}" style="--c:${x[3]};--cb:${x[4]};--cbd:${x[5]};--cb2:${x[5]}66"><span class="ni">${x[2]}</span>${x[6] ? '<span class="new">NEW</span>' : ''}${x[1]}</a>`).join('')}</nav>`;
+      ${window.Ext ? Ext.userBox() : ''}</div></header>
+      <nav class="nav">${vis.map(x => `<a href="#/${x[0]}" class="${x[0] === r.tab ? 'active' : ''}" style="--c:${x[3]};--cb:${x[4]};--cbd:${x[5]};--cb2:${x[5]}66"><span class="ni">${x[2]}</span>${x[6] ? '<span class="new">NEW</span>' : ''}${x[1]}</a>`).join('')}</nav>`;
   },
   render() {
     const r = this.route(), key = r.tab + '/' + r.sub + '/' + r.arg;
