@@ -44,7 +44,7 @@ Pages.reports = {
     if (!sub || sub === 'overview') {
       const credit = db.sales.filter(s => s.type === 'credit' && !s.paid && !s.returned).reduce((a, s) => a + s.total, 0);
       return `<div class="page-head"><h2>مركز التقارير</h2></div>${bar}
-      <div class="grid g3" style="margin:14px 0">${UI.stat('💵', 'c-g', 'سيولة المبيعات', cur(pr.revenue - credit))}${UI.stat('📈', 'c-b', 'إيرادات الفترة', cur(pr.revenue))}${UI.stat('📉', 'c-r', 'المصاريف التشغيلية', cur(pr.exp))}${UI.stat('🔄', 'c-o', 'المبالغ المدورة', cur(credit))}${UI.stat('🧾', 'c-p', 'عدد العمليات', pr.count)}${UI.stat('📦', 'c-t', 'أصناف مباعة', pr.items)}</div>
+      <div class="grid g3" style="margin:14px 0">${UI.stat('💵', 'c-g', 'سيولة المبيعات', cur(Store.box('sales').balance))}${UI.stat('📈', 'c-b', 'إيرادات الفترة', cur(pr.revenue))}${UI.stat('📉', 'c-r', 'المصاريف التشغيلية', cur(pr.exp))}${UI.stat('🔄', 'c-o', 'المبالغ المدورة', cur(credit))}${UI.stat('🧾', 'c-p', 'عدد العمليات', pr.count)}${UI.stat('📦', 'c-t', 'أصناف مباعة', pr.items)}</div>
       <div class="note">ℹ️ طريقة احتساب الربح: الربح = إيرادات المبيعات − تكلفة الأصناف المباعة − المصاريف التشغيلية. صافي الربح للفترة: <b>${fmt(pr.net)} د.ع</b></div>
       <div class="note">💡 المبالغ المدورة هي مبيعات آجلة لم تُسدد بعد، وتُضاف للسيولة عند التسديد.</div>
       <div class="section-title">وصول سريع</div><div class="grid g3"><a class="qa" href="#/cash/reports"><div class="sico c-b">💳</div>كشف الحركات المالية</a><a class="qa" href="#/reports/financial"><div class="sico c-g">📈</div>الأرباح والخسائر</a><a class="qa" href="#/log"><div class="sico c-p">📜</div>سجل العمليات</a></div>`;
