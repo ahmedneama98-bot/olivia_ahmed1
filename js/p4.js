@@ -61,8 +61,8 @@ function Migrate(db) {
 const ROLES = {
   manager: { label: 'مدير', tabs: '*', desc: 'كل الصلاحيات' },
   cashier: { label: 'كاشير', tabs: ['pos', 'inventory', 'patients', 'smart', 'help'], desc: 'البيع، الورديات، عرض المخزون وملفات المرضى', deny: /^(med(Add|Edit|Del|Dispose|Stock)|sup|pur|exp|cashOp|cashCsv|emp|logClear|tr(Exec|Cancel)|ph(Add|Del)|importJson|restore|resetDb|saleReturn|rec[A-Z]|order|user(Add|Edit|Del)|branchAdd|patDel|sysSave|creditPay)/ },
-  pharmacist: { label: 'صيدلي', tabs: ['dashboard', 'pos', 'inventory', 'patients', 'reports', 'smart', 'help'], desc: 'البيع والمراجعين والبيانات الصحية والدوائية', deny: /^(sup|pur|exp|cashOp|emp|logClear|user(Add|Edit|Del)|resetDb|restore|branchAdd|sysSave)/ },
-  accountant: { label: 'محاسب', tabs: ['dashboard', 'suppliers', 'purchases', 'cash', 'reports', 'patients', 'log', 'help'], desc: 'المشتريات، النفقات، الصندوق، التقارير والديون', deny: /^(pos(Add|Sell|Qty|Del|Clear|New|Preset|Mode|Disc|Fast|Patient|Redeem|Tier|Barcode)|med(Add|Edit|Del|Dispose|Stock)|emp|resetDb|saleReturn|user(Add|Edit|Del)|importJson|restore|branchAdd|shiftOpen)/ }
+  pharmacist: { label: 'صيدلي', tabs: ['dashboard', 'pos', 'inventory', 'catalog', 'patients', 'reports', 'smart', 'help'], desc: 'البيع والمراجعين والبيانات الصحية والدوائية', deny: /^(sup|pur|exp|cashOp|emp|logClear|user(Add|Edit|Del)|resetDb|restore|branchAdd|sysSave)/ },
+  accountant: { label: 'محاسب', tabs: ['dashboard', 'catalog', 'suppliers', 'purchases', 'cash', 'reports', 'patients', 'log', 'help'], desc: 'المشتريات، النفقات، الصندوق، التقارير والديون', deny: /^(pos(Add|Sell|Qty|Del|Clear|New|Preset|Mode|Disc|Fast|Patient|Redeem|Tier|Barcode)|med(Add|Edit|Del|Dispose|Stock)|emp|resetDb|saleReturn|user(Add|Edit|Del)|importJson|restore|branchAdd|shiftOpen)/ }
 };
 const Ext = {
   user() { const db = Store.db; return db.users.find(u => u.id === db.session.userId) || db.users[0]; },

@@ -99,3 +99,15 @@ body.dark .lblprev,body.dark .receipt-prev{background:#fff}
 .t-r{color:#dc2626;font-weight:700}
 .pa4doc h3{margin:12px 0 4px}
 @media(max-width:700px){.frow3{grid-template-columns:1fr}}
+
+/* ===== دليل الأدوية (catalog) ===== */
+.cimg{width:44px;height:44px;object-fit:contain;border-radius:8px;background:#fff;border:1px solid var(--bd)}
+.cimg.ph{display:flex;align-items:center;justify-content:center;background:#f1f5f9;color:#94a3b8;font-size:20px}
+.cimg.big{width:150px;height:150px;flex:none;flex-direction:column}.cimg.big small{font-size:11px}
+.cat-card{display:flex;gap:16px;align-items:flex-start;flex-wrap:wrap}
+.cat-info{flex:1;min-width:240px}.cat-info h3{margin:0 0 8px}
+.cat-form{display:grid;grid-template-columns:190px 1fr;gap:16px}
+.cat-imgbox{display:flex;flex-direction:column;gap:8px;align-items:stretch}
+.cat-prev{height:170px;border:1px dashed var(--bd);border-radius:10px;display:flex;align-items:center;justify-content:center;color:#94a3b8;overflow:hidden}
+.cat-prev img{max-width:100%;max-height:100%}
+@media(max-width:700px){.cat-form{grid-template-columns:1fr}}
