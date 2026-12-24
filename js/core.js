@@ -174,7 +174,7 @@ const App = {
     ['dashboard', 'لوحة التحكم', '▦', '#5b5bd6', '#eceeff', '#cfd3ff'], ['pos', 'نقطة البيع', '🧾', '#2563eb', '#e7f0ff', '#bcd5fb'],
     ['inventory', 'المخزن', '🗄', '#0e8f69', '#e3f6ef', '#bde7d6'], ['suppliers', 'الموردين', '🏢', '#d97706', '#fff4de', '#f8dca0'],
     ['purchases', 'المشتريات والنفقات', '🛒', '#2563eb', '#e7f0ff', '#bcd5fb'], ['transfers', 'المناقلات', '⇄', '#7c3aed', '#efe8ff', '#d9c8ff'],
-    ['cash', 'الصندوق', '💼', '#0f766e', '#e0f5f3', '#b4e3de'], ['patients', 'سجلات المرضى', '👥', '#0e8f69', '#e3f6ef', '#bde7d6'],
+    ['cash', 'الصندوق', '💼', '#0f766e', '#e0f5f3', '#b4e3de'], ['patients', 'المراجعين', '👥', '#0e8f69', '#e3f6ef', '#bde7d6'],
     ['reports', 'التقارير', '📊', '#ef4444', '#fdecec', '#f6c4c4'], ['smart', 'الخدمات الذكية', '✦', '#5b5bd6', '#eceeff', '#cfd3ff', true],
     ['help', 'الأسئلة والدعم', '❓', '#0f8f86', '#e0f5f3', '#b4e3de'], ['employees', 'الموظفين', '👤', '#ec4899', '#fde7f2', '#f8c5df'],
     ['log', 'سجل العمليات', '🕘', '#d97706', '#fff4de', '#f8dca0']

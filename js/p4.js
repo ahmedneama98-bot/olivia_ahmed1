@@ -61,6 +61,7 @@ function Migrate(db) {
 const ROLES = {
   manager: { label: 'مدير', tabs: '*', desc: 'كل الصلاحيات' },
   cashier: { label: 'كاشير', tabs: ['pos', 'inventory', 'patients', 'smart', 'help'], desc: 'البيع، الورديات، عرض المخزون وملفات المرضى', deny: /^(med(Add|Edit|Del|Dispose|Stock)|sup|pur|exp|cashOp|cashCsv|emp|logClear|tr(Exec|Cancel)|ph(Add|Del)|importJson|restore|resetDb|saleReturn|rec[A-Z]|order|user(Add|Edit|Del)|branchAdd|patDel|sysSave|creditPay)/ },
+  pharmacist: { label: 'صيدلي', tabs: ['dashboard', 'pos', 'inventory', 'patients', 'reports', 'smart', 'help'], desc: 'البيع والمراجعين والبيانات الصحية والدوائية', deny: /^(sup|pur|exp|cashOp|emp|logClear|user(Add|Edit|Del)|resetDb|restore|branchAdd|sysSave)/ },
   accountant: { label: 'محاسب', tabs: ['dashboard', 'suppliers', 'purchases', 'cash', 'reports', 'patients', 'log', 'help'], desc: 'المشتريات، النفقات، الصندوق، التقارير والديون', deny: /^(pos(Add|Sell|Qty|Del|Clear|New|Preset|Mode|Disc|Fast|Patient|Redeem|Tier|Barcode)|med(Add|Edit|Del|Dispose|Stock)|emp|resetDb|saleReturn|user(Add|Edit|Del)|importJson|restore|branchAdd|shiftOpen)/ }
 };
 const Ext = {
@@ -99,7 +100,7 @@ const Login = {
     $('#app').innerHTML = `<div class="login"><div class="login-card"><div class="logo big">OLIVIA<small>نظام إدارة الصيدليات المتكامل</small></div><h3>تسجيل الدخول</h3>
       <div class="login-users">${db.users.map(u => `<button class="luser ${u.id === sel ? 'on' : ''}" data-act="loginPick" data-id="${u.id}"><span class="avt">${esc(u.name[0])}</span><b>${esc(u.name)}</b><small>${ROLES[u.role].label}</small></button>`).join('')}</div>
       <input class="inp" id="loginPin" type="password" inputmode="numeric" placeholder="الرمز السري (PIN)" data-enter="loginGo" autocomplete="off"><button class="btn primary block" data-act="loginGo" style="margin-top:10px">دخول</button>
-      <p class="login-hint">رموز تجريبية: مدير 1234 · كاشير 1111 · محاسب 2222</p></div></div>`;
+      <p class="login-hint">رموز تجريبية: مدير 1234 · كاشير 1111 · محاسب 2222 · صيدلي 3333</p></div></div>`;
     const i = $('#loginPin'); if (i) i.focus();
   }
 };
@@ -122,7 +123,7 @@ Actions.logout = () => UI.confirm('هل تريد تسجيل الخروج؟', () 
 Actions.userSwitch = () => {
   const db = Store.db;
   UI.modal({
-    title: '👤 تبديل المستخدم', ok: 'تبديل', body: UI.field('المستخدم', 'u', { options: db.users.map(u => [u.id, `${u.name} — ${ROLES[u.role].label}`]), value: Ext.user().id }) + UI.field('الرمز السري (PIN)', 'pin', { type: 'password', required: 1 }) + '<small style="color:var(--mu)">رموز تجريبية: مدير 1234 · كاشير 1111 · محاسب 2222</small>',
+    title: '👤 تبديل المستخدم', ok: 'تبديل', body: UI.field('المستخدم', 'u', { options: db.users.map(u => [u.id, `${u.name} — ${ROLES[u.role].label}`]), value: Ext.user().id }) + UI.field('الرمز السري (PIN)', 'pin', { type: 'password', required: 1 }) + '<small style="color:var(--mu)">رموز تجريبية: مدير 1234 · كاشير 1111 · محاسب 2222 · صيدلي 3333</small>',
     onSubmit: v => { const u = db.users.find(x => x.id === v.u); if (u.pin !== v.pin) { UI.toast('الرمز السري غير صحيح', 'err'); return false; } db.session = { userId: u.id, locked: false }; Store.log('تبديل مستخدم', u.name); Store.save(); UI.toast('مرحباً ' + u.name); location.hash = '#/' + Ext.visibleTabs()[0][0]; App.render(); }
   });
 };
@@ -204,8 +205,7 @@ const Ix = {
     for (const [a, b, lv, txt] of IX) if (ings.includes(a) && ings.includes(b)) out.push({ lv, kind: 'تداخل دوائي', text: txt });
     const seen = {}; ms.forEach(m => { const g = Ing.of(m); if (g && g !== 'insulin') (seen[g] = seen[g] || []).push(m.name); });
     Object.entries(seen).forEach(([g, n]) => { if (n.length > 1) out.push({ lv: 'mod', kind: 'تكرار علاجي', text: `${n.join(' + ')} تحتويان على نفس المادة الفعالة (${Ing.label(g)})` }); });
-    const pt = Ext.patientByName(db.pos.patient), al = pt ? ((pt.allergies || '') + ' ' + (pt.notes || '')).toLowerCase() : '';
-    if (al.trim()) ms.forEach(m => { const g = Ing.of(m); if ((ALLERGY[g] || []).some(k => al.includes(k.toLowerCase()))) out.push({ lv: 'high', kind: 'حساسية المريض', text: `المريض ${pt.name} لديه حساسية مسجلة (${pt.allergies || pt.notes}) وقد تتعارض مع ${m.name}` }); });
+    out.push(...Allergy.alerts(Ext.patientByName(db.pos.patient), ms));
     return out;
   },
   sig(w) { return db0().pos.cart.map(c => c.id).sort().join(',') + '|' + (db0().pos.patient || '') + '|' + w.length; },
@@ -275,7 +275,7 @@ Actions.posTier = el => { const p = Store.db.pos; p.mode = 'pct'; p.disc = Numbe
 const _posFull = Pages.pos.full;
 Pages.pos.full = function (sub, arg, st) {
   let h = _posFull.call(this, sub, arg, st); const db = Store.db, p = db.pos, pt = Ext.patientByName(p.patient), w = Ix.check(), sh = Shift.current(), parts = [];
-  if (pt) { const tr = Loyalty.tier(pt); parts.push(`<span>👤 <b>${esc(pt.name)}</b></span><span style="color:${tr.c}">🏅 ${tr.n}</span><span>🎁 ${pt.points || 0} نقطة (${fmt((pt.points || 0) * db.settings.pointValue)} د.ع)</span>${pt.allergies ? `<span class="t-r">⚠ حساسية: ${esc(pt.allergies)}</span>` : ''}${Debt.balance(pt.name) ? `<span class="t-o">💳 دين: ${fmt(Debt.balance(pt.name))}</span>` : ''}<button class="btn sm ${p.redeem ? 'on' : ''}" data-act="posRedeem">${p.redeem ? `إلغاء استبدال ${p.redeem} نقطة` : '🎁 استبدال النقاط'}</button>${tr.pct ? `<button class="btn sm" data-act="posTier" data-v="${tr.pct}">خصم الفئة ${tr.pct}%</button>` : ''}`); }
+  if (pt) { const tr = Loyalty.tier(pt); parts.push(`<span>👤 <b>${esc(pt.name)}</b></span><span style="color:${tr.c}">🏅 ${tr.n}</span><span>🎁 ${pt.points || 0} نقطة (${fmt((pt.points || 0) * db.settings.pointValue)} د.ع)</span>${pt.allergies ? `<span class="t-r">⚠ ${Priv.health() ? 'حساسية: ' + esc(pt.allergies) : 'لديه حساسية مسجلة'}</span>` : ''}${Debt.balance(pt.name) ? `<span class="t-o">💳 دين: ${fmt(Debt.balance(pt.name))}</span>` : ''}<button class="btn sm ${p.redeem ? 'on' : ''}" data-act="posRedeem">${p.redeem ? `إلغاء استبدال ${p.redeem} نقطة` : '🎁 استبدال النقاط'}</button>${tr.pct ? `<button class="btn sm" data-act="posTier" data-v="${tr.pct}">خصم الفئة ${tr.pct}%</button>` : ''}`); }
   parts.push(sh ? `<span class="t-g">⏱ وردية مفتوحة: ${esc(sh.userName)}</span>` : '<span class="t-r">⏱ لا توجد وردية مفتوحة — سيُطلب فتحها عند البيع</span>');
   const bar = `<div class="pos-info">${parts.join('')}</div>${w.length ? `<div class="pos-warn">${Ix.html(w)}</div>` : ''}`;
   return h.replace('<div class="cartbox">', bar + '<div class="cartbox">');
