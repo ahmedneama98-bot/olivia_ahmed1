@@ -63,3 +63,16 @@ python -m http.server 8000
 npx http-server -p 8000
 ```
 
+
+## برنامج ويندوز (Electron + مثبّت Setup)
+
+البرنامج مغلّف بـ Electron، والبيانات تُحفظ في مجلد بيانات المستخدم (`%APPDATA%\Olivia`) ويمكن النسخ الاحتياطي من `الأسئلة والدعم ← النظام`.
+
+```bash
+npm install
+node node_modules/electron/install.js   # مرة واحدة إذا لم يُنزَّل Electron تلقائياً
+npm start          # تشغيل كبرنامج سطح مكتب للتطوير
+npm run dist       # بناء المثبّت: dist/Olivia-Setup-3.0.0.exe
+```
+
+للتعديل: عدّل ملفات `index.html` و`css/` و`js/` ثم أعد `npm run dist`. نافذة البرنامج في `main.js`، وإعدادات المثبّت (الاسم، الاختصارات، الأيقونة `build/icon.png`) في `package.json` تحت `build`. إن فشل البناء بخطأ "Cannot create symbolic link" فشغّل الطرفية كمسؤول أو فعّل Developer Mode في ويندوز.
