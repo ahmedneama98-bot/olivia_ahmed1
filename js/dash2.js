@@ -30,6 +30,7 @@
     bolt: P('<path d="M13 2L4 14h7l-1 8 9-12h-7z"/>'),
     receipt: P('<path d="M6 2h12v20l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6"/>')
   };
+  window.DashIC = IC;
   const logo = `<svg viewBox="0 0 64 64" width="64" height="64"><path d="M32 6c-9 0-16 8-16 18 0 4 1 7 3 10 3-2 5-6 6-10 0 6-1 11-5 15 3 4 7 6 12 6s9-2 12-6c-4-4-5-9-5-15 1 4 3 8 6 10 2-3 3-6 3-10 0-10-7-18-16-18z" fill="#34d399" opacity=".9"/><rect x="26" y="26" width="12" height="28" rx="3" fill="#fff"/><rect x="18" y="34" width="28" height="12" rx="3" fill="#fff"/></svg>`;
   const f0 = n => Number(n || 0).toLocaleString('en-US', { maximumFractionDigits: 0 });
   const mon = n => Number(n || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
