@@ -5,7 +5,7 @@ const wrapMain = (tab, subs) => {
 };
 const head = (t, extra = '') => `<div class="page-head"><h2>${t}</h2><div class="exportbar">${extra}</div></div>`;
 const xbar = n => `<button class="btn sm" data-act="exportCsv" data-name="${n}">⬇ CSV</button><button class="btn sm" data-act="exportXlsx" data-name="${n}">⬇ Excel</button><button class="btn sm" data-act="exportPdf" data-name="${n}">🖨 PDF</button>`;
-const sideLink = (tab, links) => { const o = Pages[tab].side; Pages[tab].side = function (...a) { const h = o.apply(this, a); return h.replace('<div class="side-foot">', `<nav class="side-items">${links.map(l => `<a href="#/${tab}/${l[0]}" class="${a[0] === l[0] ? 'active' : ''}"><span class="si">${l[2]}</span>${l[1]}</a>`).join('')}</nav><div class="side-foot">`); }; };
+const sideLink = (tab, links) => { const o = Pages[tab].side; Pages[tab].side = function (...a) { const h = o.apply(this, a); return h.replace('<div class="sn-foot">', `<nav class="sn-items">${links.map(l => `<a href="#/${tab}/${l[0]}" class="${a[0] === l[0] ? 'active' : ''}"><span class="si">${l[2]}</span>${l[1]}</a>`).join('')}</nav><div class="sn-foot">`); }; };
 
 /* ---------- Code39 barcode / printing ---------- */
 const C39 = { 0: 'nnnwwnwnn', 1: 'wnnwnnnnw', 2: 'nnwwnnnnw', 3: 'wnwwnnnnn', 4: 'nnnwwnnnw', 5: 'wnnwwnnnn', 6: 'nnwwwnnnn', 7: 'nnnwnnwnw', 8: 'wnnwnnwnn', 9: 'nnwwnnwnn', '*': 'nwnnwnwnn' };

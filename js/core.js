@@ -156,9 +156,9 @@ const UI = {
     return `<div class="tw"><table><thead><tr>${heads.map(h => `<th>${h}</th>`).join('')}</tr></thead><tbody>${rows.map(r => `<tr>${r.map(c => `<td>${c}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
   },
   side(o) {
-    return `<aside class="side"><div class="side-head"><div class="ico">${o.icon}</div><div><h3>${o.title}</h3>${o.sub ? `<small>${o.sub}</small>` : ''}</div></div>
-      <nav class="side-items">${(o.items || []).map(i => `<a href="#/${o.tab}/${i.id}" class="${i.id === o.cur ? 'active' : ''}"><span class="si">${i.ico}</span>${i.label}</a>`).join('')}</nav>
-      ${o.extra || ''}<div class="side-foot">${o.footer || ''}${o.ver ? '<div class="side-ver">Olivia v1.0</div>' : ''}</div></aside>`;
+    return `<div class="subnav"><div class="sn-head"><div class="ico">${o.icon}</div><div><h3>${o.title}</h3>${o.sub ? `<small>${o.sub}</small>` : ''}</div></div>
+      <nav class="sn-items">${(o.items || []).map(i => `<a href="#/${o.tab}/${i.id}" class="${i.id === o.cur ? 'active' : ''}"><span class="si">${i.ico}</span>${i.label}</a>`).join('')}</nav>
+      ${o.extra || ''}<div class="sn-foot">${o.footer || ''}${o.ver ? '<div class="sn-ver">Olivia v1.0</div>' : ''}</div></div>`;
   },
   csv(name, rows) {
     const blob = new Blob(['\ufeff' + rows.map(r => r.map(c => `"${String(c).replace(/"/g, '""')}"`).join(',')).join('\n')], { type: 'text/csv;charset=utf-8' });

@@ -33,3 +33,6 @@ Classic style, data and financial figures unchanged.
 
 ## Dashboard top navbar
 - New dashboard: green sidebar removed; all 14 nav items now in a horizontal top bar under the header (wraps on wide screens, scrolls horizontally on narrow), active highlight and routes kept. Assistant is a compact header button; logo stays in header. Content is full width. Classic dashboard unchanged.
+
+## Sidebar removed everywhere
+- The sidebar component (UI.side markup in js/core.js, .side rules in css/app.css, polish.css, app2.css, skin2.css) and the dashboard sidebar (js/dash2.js) are gone in both styles. The top navbar is the only primary navigation. Each page's sub-sections (previously the sidebar items and footer buttons) now render as a horizontal sub-navigation strip (.subnav) above the full-width content, so no capability is lost. Verified at 1440px and 390px in new and classic styles: no sidebar, no horizontal overflow, 0 JS errors.

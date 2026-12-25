@@ -76,12 +76,6 @@ body.sk .page-head{margin-top:4px}
 .sk-tabs span{cursor:pointer}
 /* hide classic extras not present in the references (new style only) */
 body.sk .page{display:block!important}
-body.sk .side{width:auto!important;position:static!important;max-height:none;margin:0 auto 10px;max-width:1500px;padding:0 18px;border:0;background:transparent;display:flex;flex-direction:row;flex-wrap:wrap;gap:6px;align-items:center}
-body.sk .side-head,body.sk .side-foot,body.sk .side>*:not(.side-items){display:none}
-body.sk .side-items{display:flex;flex-wrap:wrap;gap:6px;padding:0}
-body.sk .side-items a{border:1px solid #d7e5e0;background:#fff;border-radius:999px;padding:6px 14px;font-size:13px;margin:0}
-body.sk .side-items a.active{background:#ede4ff;border-color:#c9b3ff;color:#5b21b6}
-body.sk .side-items .si{display:none}
 body.sk .chat{display:none}
 body.sk .main{max-width:1500px;margin:0 auto;padding:0 18px 90px}
 body.sk .main table:not(.sk-table){width:100%;border-collapse:collapse;font-size:13.5px;background:#fff;border-radius:14px;overflow:hidden}
@@ -91,11 +85,16 @@ body.sk .main table:not(.sk-table) tbody tr:hover{background:#f6fbf9}
 body.sk .main .card{border-radius:18px;border:1px solid #e6efec}
 body.sk .main .btn.primary{border-radius:999px}
 body.sk .main .badge{border-radius:999px}
-@media(max-width:700px){.sk-ill{display:none}}body.sk .side-items{flex-direction:row!important;flex-wrap:wrap;width:100%}
-body.sk .side-items a{display:inline-flex!important;width:auto!important;flex:none;align-items:center;box-shadow:none}
+@media(max-width:700px){.sk-ill{display:none}}
+
 .sk-ill{-webkit-mask-image:radial-gradient(ellipse at center,#000 55%,transparent 100%);mask-image:radial-gradient(ellipse at center,#000 55%,transparent 100%)}
 /* extras absent from the references (new style only; data stays stored and used) */
 body.sk .main .progress{display:none}
 body.sk .main table .avt,body.sk[data-sk-tab^="employees"] .main .avt{display:none}
 body.sk[data-sk-tab="employees-root"] .main>.grid.g4{display:none}
 body.sk .live-chat,body.sk .sup-chat{display:none}
+
+body.sk .subnav{max-width:1500px;margin:0 auto 10px;padding:0 18px;border:0;background:transparent}
+body.sk .sn-head{display:none}
+body.sk .sn-items a{background:#fff;border-color:#d7e5e0}
+body.sk .sn-items a.active{background:#ede4ff;border-color:#c9b3ff;color:#5b21b6}
