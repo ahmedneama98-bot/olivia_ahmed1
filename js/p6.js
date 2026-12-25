@@ -69,7 +69,7 @@ window.Migrate = Migrate;
 /* ---------- allergy check against ACTIVE INGREDIENT ---------- */
 const nz = s => String(s || '').toLowerCase().replace(/[\u064B-\u065F\u0640]/g, '').replace(/[أإآ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي');
 const Allergy = {
-  keys(m) { const g = Ing.of(m); return [g, ING_AR[g], ...(ALLERGY[g] || []), m.name].filter(Boolean).map(nz).filter(k => k.length >= 3); },
+  keys(m) { const g = Ing.of(m), cc = m.catalogId && typeof Cat !== 'undefined' ? Cat.get(m.catalogId) : null, ex = (cc && cc.ingAll || []).filter(x => x !== g); return [g, ING_AR[g], ...(ALLERGY[g] || []), ...ex, ...ex.map(x => ING_AR[x]), ...ex.flatMap(x => ALLERGY[x] || []), m.name].filter(Boolean).map(nz).filter(k => k.length >= 3); },
   hits(pt, m) { const al = nz(pt && pt.allergies); if (!al.trim()) return false; return Allergy.keys(m).some(k => al.includes(k)) || al.split(/[,،;\n/]+/).map(x => x.trim()).filter(x => x.length >= 3).some(x => nz(m.name).includes(x) || (Ing.of(m) && nz(ING_AR[Ing.of(m)] || '').includes(x))); },
   alerts(pt, ms) {
     if (!pt) return []; const out = [], h = Priv.health();

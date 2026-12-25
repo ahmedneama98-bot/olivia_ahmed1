@@ -14,6 +14,17 @@ const Perm = {
   denied(w) { Repo.audit('محاولة وصول مرفوضة', `${Ext.userName()}: ${w}`, 'مرفوض'); UI.toast('ليس لديك صلاحية: ' + w, 'err'); return false; }
 };
 
+/* allergy class aliases for generics added by the catalog enrichment (merged, never overwriting) */
+(function () {
+  const add = (cls, gens) => gens.split(',').forEach(g => { g = g.trim(); ALLERGY[g] = Array.from(new Set((ALLERGY[g] || []).concat(cls))); });
+  const PEN = ['penicillin', 'بنسلين', 'البنسلين'], CEF = ['cephalosporin', 'سيفالوسبورين', 'سيفالوسبورينات'], SUL = ['sulfa', 'sulfonamide', 'سلفا', 'سلفونامايد'], NS = ['nsaid', 'مضادات الالتهاب'], MAC = ['macrolide', 'ماكروليد'], QUI = ['quinolone', 'كينولون'];
+  add(PEN, 'amoxicillin,ampicillin,cloxacillin,flucloxacillin,dicloxacillin,penicillin,piperacillin,oxacillin,clavulanic acid');
+  add(CEF, 'cefixime,ceftriaxone,cefotaxime,ceftazidime,cefepime,cefuroxime,cefaclor,cefadroxil,cefalexin,cefazolin,cefdinir,cefpodoxime,cefoperazone,cefprozil,cefditoren');
+  add(SUL, 'sulfamethoxazole,sulfasalazine,sulfadiazine,cotrimoxazole');
+  add(NS, 'naproxen,ketoprofen,ketorolac,piroxicam,meloxicam,etoricoxib,celecoxib,indomethacin,mefenamic acid,nimesulide,aceclofenac,lornoxicam,tenoxicam,dexketoprofen,flurbiprofen');
+  add(MAC, 'clarithromycin,erythromycin,roxithromycin,spiramycin');
+  add(QUI, 'levofloxacin,ofloxacin,moxifloxacin,norfloxacin,gatifloxacin');
+})();
 const Cat = {
   /* PDF-imported drugs live in js/catalog-seed.js (read-only reference list, not in localStorage); a record is copied into db.catalog only when edited, and deleted ones are listed in settings.hiddenSeed */
   seed: [], seedId: new Map(), seedBc: new Map(), seedKey: null,
@@ -22,7 +33,7 @@ const Cat = {
     Cat.seed = []; Cat.seedId = new Map(); Cat.seedBc = new Map(); Cat.seedKey = null;
     raw.forEach((r, i) => {
       const id = 's' + (i + 1); if (own.has(id) || hid.has(id) || (r[1] && ownBc.has(r[1]))) return;
-      const c = Object.assign(Cat.blank(), { id, brand: r[0], barcode: r[1] || '', ingredient: r[2] || '', generic: r[2] || '', form: r[3] || '', strength: r[4] || '', refCost: r[5] || 0, refPrice: r[6] || 0, source: 'pdf', createdAt: '2026-12-25' }); c._seed = 1; c._q = cn(c.brand + ' ' + c.ingredient);
+      const c = Object.assign(Cat.blank(), { id, brand: r[0], barcode: r[1] || '', ingredient: r[2] || '', generic: r[2] || '', form: r[3] || '', strength: r[4] || '', refCost: r[5] || 0, refPrice: r[6] || 0, source: 'pdf', createdAt: '2026-12-25' }); if (r[9]) c.ingSrc = r[9]; if (r[10]) c.ingAll = [r[2]].concat(String(r[10]).split('|')); c._seed = 1; c._q = cn(c.brand + ' ' + c.ingredient);
       Cat.seed.push(c); Cat.seedId.set(id, c); if (c.barcode && !Cat.seedBc.has(c.barcode)) Cat.seedBc.set(c.barcode, c);
     });
   },
@@ -44,7 +55,7 @@ const Cat = {
   stock(c) { const m = Cat.medFor(c); return m ? m.qty : 0; },
   issues(c) {
     const o = []; if (!c.barcode) o.push('بدون باركود'); else if (c.barcodeUnverified) o.push('باركود غير موثّق');
-    if (!c.generic && !c.ingredient) o.push('بدون اسم علمي'); if (!c.form) o.push('بدون نوع صيدلاني'); if (!c.strength) o.push('بدون تركيز'); return o;
+    if (!c.generic && !c.ingredient) o.push('بدون اسم علمي'); else if (c.ingSrc === 'b' || c.ingSrc === 'f') o.push('مادة فعالة مستنتجة — تحتاج مراجعة'); if (!c.form) o.push('بدون نوع صيدلاني'); if (!c.strength) o.push('بدون تركيز'); return o;
   },
   blank() { return { id: '', brand: '', generic: '', ingredient: '', strength: '', form: '', company: '', country: '', packCount: '', packSize: '', barcode: '', category: '', info: '', image: '', barcodeUnverified: false, source: 'manual', createdAt: dstr() }; },
   clean(d) {
