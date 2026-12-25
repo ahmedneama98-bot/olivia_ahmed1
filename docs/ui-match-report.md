@@ -36,3 +36,9 @@ Classic style, data and financial figures unchanged.
 
 ## Sidebar removed everywhere
 - The sidebar component (UI.side markup in js/core.js, .side rules in css/app.css, polish.css, app2.css, skin2.css) and the dashboard sidebar (js/dash2.js) are gone in both styles. The top navbar is the only primary navigation. Each page's sub-sections (previously the sidebar items and footer buttons) now render as a horizontal sub-navigation strip (.subnav) above the full-width content, so no capability is lost. Verified at 1440px and 390px in new and classic styles: no sidebar, no horizontal overflow, 0 JS errors.
+
+
+## Unified AppShell (shell.css)
+- One header + single-row horizontal RTL nav (fixed 62/50px, smooth scroll fallback, fits at >=1280px) on every page incl. dashboard (dashboard's own dn-top/dn-tnav hidden; code kept).
+- Theme tokens --sh-* in css/shell.css; unified container width; inventory clipping/skew fixes.
+- POS now has mint banner + KPI strip (sales today, invoices, average, main box) above the untouched cashier/barcode/invoices.

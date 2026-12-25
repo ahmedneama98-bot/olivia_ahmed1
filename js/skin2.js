@@ -87,6 +87,8 @@
     return `<svg class="sk-spark" viewBox="0 0 70 34" aria-hidden="true">${s.map((v, i) => { const h = Math.max(3, v / mx * 30); return `<rect x="${i * 10}" y="${34 - h}" width="6" height="${h}" rx="2" fill="${COL[cls]}" opacity="${.35 + i * .09}"/>`; }).join('')}</svg>`;
   }
   const kp = (cls, ico, label, val, hint) => `<div class="sk-kpi ${cls}"><div class="ki">${IC[ico] || ''}</div><div class="kb"><div class="kl">${label}</div><div class="kv">${val}</div>${hint ? `<small>${hint}</small>` : ''}</div>${spark(cls)}</div>`;  const CFG = {
+    pos: { t: 'نقطة البيع', s: 'الكاشير والباركود وفواتير البيع', ico: 'cart', noImg: 1, badge: 'ورديتك مفتوحة', pills: [],
+      k() { const T = D.profit(D.period('today')); return [kp('g', 'chart', 'مبيعات اليوم', money(T.revenue), 'إجمالي مبيعات اليوم'), kp('b', 'receipt', 'فواتير اليوم', f0(T.count) + ' فاتورة', ''), kp('p', 'cart', 'متوسط الفاتورة', money(T.count ? T.revenue / T.count : 0), 'لليوم'), kp('o', 'safe', 'الرصيد في الخزينة', money(Store.box('main').balance), 'الخزينة الرئيسية')]; } },
     sales: { t: 'المبيعات', s: 'إدارة فواتير ومبيعات الصيدلية', ico: 'cart', badge: 'نشط', pills: [['blue', 'cart', 'بيع جديد', '#/pos'], ['amber', 'refresh', 'إضافة مرتجع', '#/cash/sales'], ['gray', 'doc', 'تصدير تقرير', 'data-act="exportCsv" data-name="sales"']],
       k() { const T = D.profit(D.period('today')), M = D.profit(D.period('month')), rs = Store.db.sales.filter(s => s.returned); return [kp('g', 'chart', 'إجمالي المبيعات', money(T.revenue), 'إجمالي مبيعات اليوم'), kp('b', 'receipt', 'عدد الفواتير', f0(T.count) + ' فاتورة', f0(Store.db.sales.length) + ' عملية مسجلة'), kp('r', 'refresh', 'المرتجعات', money(rs.reduce((a, s) => a + s.total, 0)), f0(rs.length) + ' فواتير مسترجعة'), kp('p', 'trend', 'صافي الأرباح', money(M.net), 'هذا الشهر')]; } },
     purchases: { t: 'المشتريات والدفعات', s: 'إدارة فواتير الشراء، حسابات الموردين والدفعات المالية', ico: 'cart', pills: [['green', 'cart', 'فاتورة شراء جديدة', 'data-act="purAdd"'], ['blue', 'users', 'إضافة مورد', 'data-act="supAdd"'], ['amber', 'doc', 'تقرير المشتريات', '#/purchases/invoices']],
@@ -137,7 +139,7 @@
   function bannerHtml(tab) {
     const c = CFG[tab]; if (!c) return '';
     curTab = tab; let ks = ''; try { ks = c.k().join(''); } catch (e) { ks = ''; }
-    return `<div class="sk-top"><section class="sk-banner"><div class="sk-bi">${IC[c.ico] || ''}</div><div class="sk-bt"><h1>${c.t}</h1><p>${c.s}</p>${c.badge ? `<span class="sk-badge">● ${c.badge}</span>` : ''}</div><img class="sk-ill" src="img/ban-${tab}.png" alt=""></section>
+    return `<div class="sk-top"><section class="sk-banner"><div class="sk-bi">${IC[c.ico] || ''}</div><div class="sk-bt"><h1>${c.t}</h1><p>${c.s}</p>${c.badge ? `<span class="sk-badge">● ${c.badge}</span>` : ''}</div>${c.noImg ? '' : `<img class="sk-ill" src="img/ban-${tab}.png" alt="">`}</section>
       <div class="sk-pills">${c.pills.map(p => btn(p[0], p[1], p[2], p[3])).join('')}</div><section class="sk-kpis">${ks}</section>${tab === 'reports' ? repChart() : ''}</div>`;
   }
 
@@ -146,6 +148,8 @@
     render.apply(this, arguments);
     const r = this.route(), skin = on() && !(r.tab === 'dashboard' || r.tab === 'pos');
     document.body.classList.toggle('sk', skin); document.body.dataset.skTab = skin ? r.tab + (r.sub ? '' : '-root') : '';
+    document.body.classList.toggle('sk-pos', on() && r.tab === 'pos');
+    if (on() && r.tab === 'pos') { const nv = document.querySelector('#app .nav'); if (nv) nv.insertAdjacentHTML('afterend', bannerHtml('pos')); }
     if (!skin) return;
     const host = document.querySelector('#app .page'); if (host && CFG[r.tab]) host.insertAdjacentHTML('beforebegin', bannerHtml(r.tab));
   };

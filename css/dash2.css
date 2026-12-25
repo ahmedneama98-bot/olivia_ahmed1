@@ -1,5 +1,5 @@
 /* New dashboard (body.dn). Classic dashboard styles are untouched. */
-body.dn .topbar, body.dn .nav, body.dn .fab { display: none !important; }
+body.dn .fab { display: none !important; }
 body.dn .page { display: block; padding: 0; }
 body.dn .main { padding: 0 !important; max-width: none; }
 .dn-shell { --dg: #0b4a3a; --g: #10a37a; display: flex; min-height: 100vh; background: linear-gradient(180deg, #eef6f3, #f6faf8); color: #0b3b2e; }

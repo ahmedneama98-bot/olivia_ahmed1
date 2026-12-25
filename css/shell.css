@@ -1,0 +1,72 @@
+/* Unified AppShell: one set of theme tokens + one header/top-nav for every page (dashboard included).
+   Loaded last so it wins over per-page drift in app/polish/dash2/skin2. */
+:root{
+  --sh-mint:#e3f6ef;--sh-mint2:#d9f7ee;--sh-line:#d7e5e0;--sh-ink:#0f3d33;--sh-mu:#5b6f68;
+  --sh-brand:#10a37a;--sh-brand2:#0e8f69;
+  --sh-radius:16px;--sh-pill:999px;--sh-shadow:0 2px 10px rgba(16,60,48,.07);
+  --sh-bar-h:62px;--sh-nav-h:50px;--sh-max:1500px;--sh-pad:22px;
+}
+body{background:linear-gradient(180deg,#eef6f3,#f6faf8) fixed;font-family:"Segoe UI",Tahoma,"Noto Sans Arabic",sans-serif}
+body.dark{background:#0e1a17}
+
+/* ---- header (same on every page) ---- */
+.topbar,body.dn .topbar{display:flex!important;align-items:center;justify-content:space-between;height:var(--sh-bar-h);padding:0 var(--sh-pad)!important;background:var(--card);border-bottom:1px solid var(--sh-line);box-shadow:none}
+.topbar .logo{font-size:28px}
+.topbar .ptitle{font-size:16px;font-weight:700}
+.topbar .userpill{gap:10px;flex-wrap:nowrap}
+.topbar .tools{height:40px;padding:0 8px;background:var(--sh-mint);border-color:var(--sh-line);border-radius:var(--sh-pill);flex-wrap:nowrap}
+.topbar .trial{border-radius:var(--sh-pill);padding:4px 12px;white-space:nowrap}
+
+/* ---- top nav: one single row, compact so all items fit, smooth scroll as fallback ---- */
+.nav,body.dn .nav{display:flex!important;flex-wrap:nowrap!important;align-items:center;gap:2px;height:var(--sh-nav-h);padding:0 var(--sh-pad)!important;overflow-x:auto;overflow-y:hidden;scroll-behavior:smooth;scrollbar-width:none;background:var(--card);border-bottom:1px solid var(--sh-line);box-shadow:0 3px 10px rgba(16,60,48,.05);position:sticky;top:0;z-index:30}
+.nav::-webkit-scrollbar{display:none}
+.nav a{flex:none;display:inline-flex;align-items:center;gap:6px;height:36px;padding:0 10px!important;border-radius:var(--sh-pill);font-size:13px;font-weight:600;white-space:nowrap}
+.nav a.active{background:var(--sh-mint);color:var(--sh-brand2);border-color:#bde7d6}
+.nav a .new{font-size:9px;padding:1px 5px}
+
+/* old dashboard-only header/nav are replaced by the shared ones */
+body.dn .dn-top,body.dn .dn-tnav{display:none!important}
+body.dn .dn-main{padding-top:14px}
+
+/* ---- one content container width on every page ---- */
+.sk-top,body.sk .main,body.sk .subnav,.dn-main{max-width:var(--sh-max)!important;margin-inline:auto;padding-inline:var(--sh-pad);box-sizing:border-box}
+body.sk .main{padding-bottom:90px}
+.sk-top{margin-top:14px;width:100%}
+
+/* ---- sub-navigation strip (was the sidebar) ---- */
+body.sk .subnav{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:0;margin-bottom:10px;border:0;background:transparent}
+body.sk .sn-items{flex:1 1 auto}
+body.sk .sn-items a{height:34px;padding:0 14px;line-height:1;transform:none}
+body.sk .sn-foot{margin-inline-start:auto}
+body.sk .sn-foot .btn{height:34px}
+body.sk .sn-ver{display:none}
+
+/* ---- inventory: no clipped / slanted elements ---- */
+body.sk .main *{transform:none}
+body.sk .main h2,body.sk .main h3,body.sk .main .page-head h2{font-style:normal;line-height:1.35;overflow:visible;text-overflow:clip}
+body.sk .main .stat,body.sk .main .card{overflow:visible}
+body.sk .main .stat *{min-width:0;overflow-wrap:anywhere}
+body.sk .main .stat .v,body.sk .main .stat b{white-space:nowrap}
+body.sk .main .page-head{flex-wrap:wrap}
+
+/* ---- POS banner/KPI strip sits between the nav and the cashier ---- */
+.sk-pos .sk-top{margin-top:12px}
+.sk-pos .sk-kpis{margin-bottom:6px}
+
+@media(max-width:1100px){.topbar .trial{display:none}}
+@media(max-width:700px){
+  :root{--sh-pad:10px}
+  .topbar{height:auto!important;min-height:var(--sh-bar-h);flex-wrap:wrap;gap:6px;padding-block:6px!important}
+  .topbar .ptitle,.topbar .vsep{display:none}
+}
+@media print{.topbar,.nav,.sk-top{display:none!important}}
+
+/* compact nav so every item fits in one row on desktop */
+.nav{gap:0}
+.nav a{padding:0 7px!important;gap:5px;font-size:12.5px}
+.nav a .ni{font-size:13px}
+.nav a.active::before{display:none}
+body.sk .subnav{margin-top:14px}
+.sk-pos .sk-banner{padding:14px 22px}
+.sk-pos .sk-bi{width:44px;height:44px}
+@media(max-width:1700px){.nav a:not(.active) .ni{display:none}.nav a{padding:0 8px!important}}
