@@ -72,10 +72,17 @@ const Cat = {
     if (dup) return { err: `الدواء مسجل مسبقاً: ${dup.brand} ${dup.strength || ''} (${dup.barcode || 'بدون باركود'})`, dup };
     if (old) Cat.own(old); const m0 = old && Cat.medFor(old);
     if (o.barcode) { const mm = Store.db.meds.find(m => m.barcode === o.barcode && (!m0 || m.id !== m0.id) && m.catalogId !== id); if (mm && (!old || mm.catalogId !== id)) { const cc = Store.db.catalog.find(c => c.id === mm.catalogId); if (!cc || cc.id !== id) return { err: 'الباركود مستخدم لصنف في المخزن: ' + mm.name }; } }
-    let c; if (old) { c = Object.assign(old, o); if (o.barcode !== undefined && o.barcode !== old.barcode) c.barcodeUnverified = false; } else { c = Object.assign(Cat.blank(), o, { id: 'c' + uid() }); Store.db.catalog.unshift(c); }
+    const ingChanged = old && o.ingredient !== undefined && o.ingredient !== (old.ingredient || '');
+    let c; if (old) { c = Object.assign(old, o); if (ingChanged) { c.ingSrc = o.ingredient ? 'u' : ''; delete c.ingAll; } if (o.barcode !== undefined && o.barcode !== old.barcode) c.barcodeUnverified = false; } else { c = Object.assign(Cat.blank(), o, { id: 'c' + uid() }); Store.db.catalog.unshift(c); }
     if (o.barcode) c.barcodeUnverified = false;
     const m = Cat.medFor(c); if (m) { m.catalogId = c.id; if (c.barcode) m.barcode = c.barcode; if (c.ingredient) m.ingredient = c.ingredient; }
     Store.save(); return { c };
+  },
+  setIng(id, ing, confirmOnly) {
+    const c = Cat.get(id); if (!c) return null; ing = String(ing || '').trim().toLowerCase(); const was = c.ingredient || '', src = c.ingSrc || '';
+    if (!confirmOnly && !ing) return { err: 'اكتب المادة الفعالة أو اترك الحقل واضغط إلغاء' };
+    Cat.own(c); if (!confirmOnly) { if (ing !== was) delete c.ingAll; c.ingredient = ing; c.generic = ing; }
+    c.ingSrc = 'u'; const m = Cat.medFor(c); if (m && c.ingredient) m.ingredient = c.ingredient; Store.save(); return { c, was, src };
   },
   fromMed(m) {
     const ex = Cat.get(m.catalogId) || Cat.byBarcode(m.barcode); if (ex) { m.catalogId = ex.id; return ex; }
@@ -166,13 +173,14 @@ Pages.catalog = {
     const all = Cat.all(), f = st.cf || 'all', q = st.cq || '';
     const stIds = new Set(), stBc = new Set(); Store.db.meds.forEach(m => { if (m.qty > 0) { if (m.catalogId) stIds.add(m.catalogId); if (m.barcode) stBc.add(m.barcode); } });
     const hasImg = c => !!c.image, st0 = c => !(stIds.has(c.id) || (c.barcode && stBc.has(c.barcode)));
-    const flt = { all: () => true, zero: st0, stock: c => !st0(c), img: hasImg, noimg: c => !hasImg(c), review: c => Cat.issues(c).length > 0 };
+    const noIng = c => !(c.ingredient || c.generic), inferred = c => c.ingSrc === 'b' || c.ingSrc === 'f';
+    const flt = { inferred, noing: noIng, all: () => true, zero: st0, stock: c => !st0(c), img: hasImg, noimg: c => !hasImg(c), review: c => Cat.issues(c).length > 0 };
     const list = Cat.search(q).filter(flt[f] || flt.all), pages = Math.max(1, Math.ceil(list.length / PAGE)), pg = Math.min(Number(st.cpg) || 0, pages - 1), rows = list.slice(pg * PAGE, pg * PAGE + PAGE);
     const chip = (k, l, n) => `<span class="chip ${f === k ? 'on' : ''}" data-act="catFilter" data-v="${k}">${l} (${int(n)})</span>`;
     return `<div class="page-head"><div><h2>دليل الأدوية الرئيسي</h2><small>الكتالوج منفصل عن المخزون: وجود الدواء هنا لا يعني توفره للبيع</small></div><div><button class="btn" data-act="catCsv">⬇ CSV</button> <a class="btn" href="#/catalog/import">⬆ استيراد</a> <button class="btn primary" data-act="catAdd">＋ دواء جديد</button></div></div>
     <div class="grid g3" style="margin-bottom:14px">${UI.stat('💊', 'c-g', 'إجمالي الأدوية المسجلة', int(all.length))}${UI.stat('📦', 'c-r', 'رصيد صفر', int(all.filter(st0).length))}${UI.stat('✅', 'c-g', 'متوفرة فعلياً', int(all.filter(c => !st0(c)).length))}${UI.stat('🖼', 'c-b', 'تحتوي على صور', int(all.filter(hasImg).length))}${UI.stat('🚫', 'c-o', 'بدون صور', int(all.filter(c => !hasImg(c)).length))}${UI.stat('🔎', 'c-o', 'تحتاج مراجعة', int(all.filter(flt.review).length))}</div>
-    <div class="card" style="margin-bottom:12px"><div class="toolbar"><div class="bc" style="flex:1"><span>▦</span><input id="scan" data-enter="catScan" placeholder="امسح الباركود بقارئ USB ثم Enter..." autocomplete="off"></div></div><div class="toolbar" style="margin-top:8px">${UI.search('cq', 'بحث بالاسم التجاري أو العلمي أو الشركة أو الباركود...', st)}</div><div class="toolbar">${chip('all', 'الكل', all.length)}${chip('zero', 'رصيد صفر', all.filter(st0).length)}${chip('stock', 'متوفر', all.filter(c => !st0(c)).length)}${chip('img', 'بصور', all.filter(hasImg).length)}${chip('noimg', 'بدون صور', all.filter(c => !hasImg(c)).length)}${chip('review', 'تحتاج مراجعة', all.filter(flt.review).length)}</div></div>
-    ${UI.table(['الصورة', 'الاسم التجاري', 'الاسم العلمي', 'التركيز', 'النوع', 'الشركة / البلد', 'العبوة', 'الباركود', 'الرصيد', 'إجراءات'], rows.map(c => { const s = Cat.stock(c), iss = Cat.issues(c); return [thumb(c), `<b>${esc(c.brand)}</b>${iss.length ? `<br><span class="badge b-o" title="${esc(iss.join('، '))}">يحتاج مراجعة</span>` : ''}`, esc(c.generic || c.ingredient || '—'), esc(c.strength || '—'), esc(c.form || '—'), esc(c.company || '—') + (c.country ? '<br><small>' + esc(c.country) + '</small>' : ''), (c.packCount ? c.packCount + ' حبة' : '') + (c.packSize ? ' ' + esc(c.packSize) : '') || '—', `<span dir="ltr">${esc(c.barcode || '—')}</span>`, s > 0 ? `<span class="badge b-g">${s}</span>` : '<span class="badge b-r">0</span>', `<div class="pt-actions"><button class="ibtn" data-act="catView" data-id="${c.id}" title="عرض">${PI.eye}</button><button class="ibtn" data-act="catEdit" data-id="${c.id}" title="تعديل">${PI.edit}</button><button class="ibtn red" data-act="catDel" data-id="${c.id}" title="حذف">${PI.trash}</button></div>`]; }), 'لا توجد أدوية مطابقة')}
+    <div class="card" style="margin-bottom:12px"><div class="toolbar"><div class="bc" style="flex:1"><span>▦</span><input id="scan" data-enter="catScan" placeholder="امسح الباركود بقارئ USB ثم Enter..." autocomplete="off"></div></div><div class="toolbar" style="margin-top:8px">${UI.search('cq', 'بحث بالاسم التجاري أو العلمي أو الشركة أو الباركود...', st)}</div><div class="toolbar">${chip('all', 'الكل', all.length)}${chip('zero', 'رصيد صفر', all.filter(st0).length)}${chip('stock', 'متوفر', all.filter(c => !st0(c)).length)}${chip('img', 'بصور', all.filter(hasImg).length)}${chip('noimg', 'بدون صور', all.filter(c => !hasImg(c)).length)}${chip('review', 'تحتاج مراجعة', all.filter(flt.review).length)}${chip('inferred', 'مادة فعالة مستنتجة', all.filter(inferred).length)}${chip('noing', 'بدون مادة فعالة', all.filter(noIng).length)}</div>${f === 'inferred' || f === 'noing' ? `<div class="note"><p>${f === 'inferred' ? 'هذه المواد الفعالة مستنتجة من الاسم التجاري وليست مؤكدة. اضغط ✔ للتأكيد أو ✎ للتصحيح.' : 'لا توجد مادة فعالة لهذه الأدوية، ولن تعمل عليها فحوصات الحساسية. أدخلها عبر ✎ عند معرفتها.'} يُحفظ تعديلك كبيانات مستخدم فوق الدليل المرجعي ويُسجَّل في سجل التدقيق.</p></div>` : ''}</div>
+    ${UI.table(['الصورة', 'الاسم التجاري', 'الاسم العلمي', 'التركيز', 'النوع', 'الشركة / البلد', 'العبوة', 'الباركود', 'الرصيد', 'إجراءات'], rows.map(c => { const s = Cat.stock(c), iss = Cat.issues(c); return [thumb(c), `<b>${esc(c.brand)}</b>${iss.length ? `<br><span class="badge b-o" title="${esc(iss.join('، '))}">يحتاج مراجعة</span>` : ''}`, esc(c.generic || c.ingredient || '—'), esc(c.strength || '—'), esc(c.form || '—'), esc(c.company || '—') + (c.country ? '<br><small>' + esc(c.country) + '</small>' : ''), (c.packCount ? c.packCount + ' حبة' : '') + (c.packSize ? ' ' + esc(c.packSize) : '') || '—', `<span dir="ltr">${esc(c.barcode || '—')}</span>`, s > 0 ? `<span class="badge b-g">${s}</span>` : '<span class="badge b-r">0</span>', `<div class="pt-actions">${f === 'inferred' || f === 'noing' ? `${f === 'inferred' ? `<button class="ibtn" data-act="catIngOk" data-id="${c.id}" title="تأكيد المادة الفعالة">✔</button>` : ''}<button class="ibtn" data-act="catIng" data-id="${c.id}" title="إدخال/تصحيح المادة الفعالة">✎</button>` : ''}<button class="ibtn" data-act="catView" data-id="${c.id}" title="عرض">${PI.eye}</button><button class="ibtn" data-act="catEdit" data-id="${c.id}" title="تعديل">${PI.edit}</button><button class="ibtn red" data-act="catDel" data-id="${c.id}" title="حذف">${PI.trash}</button></div>`]; }), 'لا توجد أدوية مطابقة')}
     ${pages > 1 ? `<div class="toolbar" style="justify-content:center;margin-top:10px"><button class="btn sm" data-act="catPage" data-d="-1" ${pg <= 0 ? 'disabled' : ''}>السابق</button><span>صفحة ${pg + 1} من ${pages} · ${int(list.length)} دواء</span><button class="btn sm" data-act="catPage" data-d="1" ${pg >= pages - 1 ? 'disabled' : ''}>التالي</button></div>` : ''}`;
   },
   mounted() { const s = document.getElementById('scan'); if (s && !document.querySelector('.modal-bg') && !App.state.cq) s.focus(); }
@@ -181,6 +189,17 @@ Actions.catFilter = el => { App.state.cf = el.dataset.v; App.state.cpg = 0; App.
 Actions.catPage = el => { App.state.cpg = (Number(App.state.cpg) || 0) + Number(el.dataset.d); App.render(); };
 Actions.catAdd = () => Perm.edit() ? catModal(Cat.blank()) : Perm.denied('إضافة دواء للكتالوج');
 Actions.catEdit = el => Perm.edit() ? catModal(Cat.get(el.dataset.id)) : Perm.denied('تعديل الكتالوج');
+Actions.catIng = el => {
+  if (!Perm.edit()) return Perm.denied('تعديل المادة الفعالة'); const c = Cat.get(el.dataset.id); if (!c) return;
+  UI.modal({ title: 'المادة الفعالة — ' + c.brand, body: `<div class="note"><p>${esc(c.brand)} ${esc(c.strength || '')} ${esc(c.form || '')}${c.ingSrc === 'b' || c.ingSrc === 'f' ? '<br>المستنتج حالياً: <b>' + esc(c.ingredient) + '</b>' : ''}</p></div>${UI.field('المادة الفعالة (بالإنجليزية، مثال: paracetamol)', 'ingredient', { value: c.ingredient || '', ph: 'paracetamol' })}`, onSubmit: v => {
+    const r = Cat.setIng(c.id, v.ingredient); if (r.err) { UI.toast(r.err, 'err'); return false; }
+    Repo.audit('مراجعة المادة الفعالة', `${r.c.brand}: ${r.was || '—'} → ${r.c.ingredient}`); UI.toast('تم حفظ المادة الفعالة'); App.render();
+  } });
+};
+Actions.catIngOk = el => {
+  if (!Perm.edit()) return Perm.denied('تأكيد المادة الفعالة'); const r = Cat.setIng(el.dataset.id, '', true); if (!r || r.err) return;
+  Repo.audit('تأكيد المادة الفعالة', `${r.c.brand}: ${r.c.ingredient}`); UI.toast('تم التأكيد'); App.render();
+};
 Actions.catView = el => { const c = Cat.get(el.dataset.id); UI.modal({ title: 'بطاقة الدواء', noSubmit: true, body: catCard(c) }); };
 Actions.catDel = el => {
   if (!Perm.edit()) return Perm.denied('حذف دواء من الكتالوج'); const c = Cat.get(el.dataset.id);

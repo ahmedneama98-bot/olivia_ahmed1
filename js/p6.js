@@ -71,10 +71,11 @@ const nz = s => String(s || '').toLowerCase().replace(/[\u064B-\u065F\u0640]/g, 
 const Allergy = {
   keys(m) { const g = Ing.of(m), cc = m.catalogId && typeof Cat !== 'undefined' ? Cat.get(m.catalogId) : null, ex = (cc && cc.ingAll || []).filter(x => x !== g); return [g, ING_AR[g], ...(ALLERGY[g] || []), ...ex, ...ex.map(x => ING_AR[x]), ...ex.flatMap(x => ALLERGY[x] || []), m.name].filter(Boolean).map(nz).filter(k => k.length >= 3); },
   hits(pt, m) { const al = nz(pt && pt.allergies); if (!al.trim()) return false; return Allergy.keys(m).some(k => al.includes(k)) || al.split(/[,،;\n/]+/).map(x => x.trim()).filter(x => x.length >= 3).some(x => nz(m.name).includes(x) || (Ing.of(m) && nz(ING_AR[Ing.of(m)] || '').includes(x))); },
+  known(m) { if (Ing.of(m)) return true; const cc = m.catalogId && typeof Cat !== 'undefined' ? Cat.get(m.catalogId) : null; return !!(cc && (cc.ingredient || cc.generic)); },
   alerts(pt, ms) {
-    if (!pt) return []; const out = [], h = Priv.health();
+    if (!pt) return []; const out = [], h = Priv.health(), hasAl = !!nz(pt.allergies).trim();
     ms.forEach(m => {
-      if (!Allergy.hits(pt, m)) return;
+      if (!Allergy.hits(pt, m)) { if (hasAl && !Allergy.known(m)) out.push({ lv: 'mod', kind: 'حساسية المريض', text: `لا توجد مادة فعالة مسجلة — تحقق يدويا: ${m.name}` + (h ? ` (حساسية ${pt.name}: ${pt.allergies})` : '') }); return; }
       const alts = Alt.of(m).filter(x => !Allergy.hits(pt, x)).slice(0, 3).map(x => x.name);
       const tail = alts.length ? ` — بدائل بمادة فعالة مختلفة: ${alts.join('، ')}` : '';
       out.push({ lv: 'high', kind: 'حساسية المريض', text: h ? `${pt.name}: حساسية مسجلة (${pt.allergies}) تتعارض مع المادة الفعالة ${Ing.label(Ing.of(m))} في ${m.name}${tail}` : `تنبيه حساسية: لدى المراجع حساسية مسجلة تخص ${m.name}. لا تصرف الدواء قبل مراجعة الصيدلي.` });
