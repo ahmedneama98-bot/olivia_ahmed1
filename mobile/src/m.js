@@ -2,9 +2,12 @@
 (function () {
   Store.load();
   const app = document.getElementById('m-app');
+  /* Desktop sale functions (Actions.posAdd/posQty/posDel/posSell -> completeSale) are reused as-is; only their UI hooks are redirected to the mobile shell. */
+  App.render = () => { };
+  UI.toast = m => toast(m);
   const S = { q: '', f: 'all', sale: null, scan: false };
   const TABS = [['home', '🏠', 'الرئيسية'], ['sales', '🧾', 'المبيعات'], ['inventory', '📦', 'المخزن'], ['drugs', '💊', 'الأدوية'], ['more', '☰', 'المزيد']];
-  const MENU = [['purchases', '🛒', 'المشتريات والدفعات'], ['suppliers', '🏭', 'الموردين'], ['patients', '👥', 'المراجعين'], ['reports', '📊', 'التقارير'], ['smart', '✨', 'الخدمات الذكية'], ['employees', '🧑‍⚕️', 'الموظفين'], ['audit', '🛡', 'سجل العمليات'], ['sync', '☁', 'المزامنة والإعدادات']];
+  const MENU = [['pos', '➕', 'فاتورة بيع'], ['purchases', '🛒', 'المشتريات والدفعات'], ['suppliers', '🏭', 'الموردين'], ['patients', '👥', 'المراجعين'], ['reports', '📊', 'التقارير'], ['smart', '✨', 'الخدمات الذكية'], ['employees', '🧑‍⚕️', 'الموظفين'], ['audit', '🛡', 'سجل العمليات'], ['sync', '☁', 'المزامنة والإعدادات']];
   const TITLES = Object.fromEntries(TABS.concat(MENU).map(x => [x[0], x[2]]));
   const route = () => (location.hash.replace(/^#\/?/, '') || 'home').split('/')[0];
   const toast = m => { const t = document.createElement('div'); t.className = 'toast'; t.textContent = m; app.appendChild(t); setTimeout(() => t.remove(), 2600); };
@@ -21,7 +24,7 @@
   V.home = () => {
     const db = Store.db, main = Store.box('main'), td = D.profit(D.period('today')), al = alerts(), nal = al.expired.length + al.near.length + al.low.length + al.out.length;
     const h = new Date().getHours();
-    return `<div class="banner"><h2>${h < 12 ? 'صباح الخير' : 'مساء الخير'} 👋</h2><p>ملخص صيدليتك اليوم — ${dstr()}</p></div>
+    return `<div class="banner"><h2>${h < 12 ? 'صباح الخير' : 'مساء الخير'} 👋</h2><p>ملخص صيدليتك اليوم — ${dstr()}</p><p style="margin-top:10px"><a class="btn" href="#/pos">➕ فاتورة بيع جديدة</a></p></div>
     <div class="kpis">
       <div class="kpi k1"><small>الرصيد في الخزينة</small><b>${cur(main ? main.balance : 0)}</b>${spark(last7(dayTotal), '#0f9d8a')}</div>
       <div class="kpi k2"><small>مبيعات اليوم</small><b>${cur(td.revenue)}</b>${spark(last7(dayTotal), '#3b82f6')}</div>
@@ -54,6 +57,32 @@
     return `<div class="search"><input id="q" placeholder="ابحث بالاسم أو الباركود أو المادة الفعالة" value="${esc(S.q)}"><button class="btn" id="scan">📷</button></div>${q.length < 2 ? empty(`اكتب حرفين على الأقل للبحث في دليل الأدوية (${int(Store.db.meds.length + (window.Cat ? Cat.all().length : 0))} صنف)`) : rows.length ? `<div class="card">${rows.map(r => `<div class="row"><div class="g"><b>${esc(r.n)}</b><small>${esc(r.ing || 'بدون مادة فعالة مسجلة')} · ${esc(r.st)}</small></div><div class="e">${r.p ? cur(r.p) : ''}</div></div>`).join('')}</div>` : empty('لا توجد نتائج')}`;
   };
 
+  V.pos = () => {
+    const p = Store.db.pos, q = S.q.trim().toLowerCase(), t = p.cart.reduce((a, c) => a + c.qty * c.price, 0);
+    const res = q.length >= 2 ? Store.db.meds.filter(m => D.medState(m) !== 'expired' && m.qty > 0 && (m.name.toLowerCase().includes(q) || m.barcode === S.q.trim())).slice(0, 12) : [];
+    return `${Shift.current() ? '' : '<div class="warn">لا توجد وردية مفتوحة — افتح وردية من النظام (سطح المكتب) قبل البيع.</div>'}
+    <div class="search"><input id="q" placeholder="ابحث عن صنف أو امسح الباركود" value="${esc(S.q)}"><button class="btn" id="scan">📷</button></div>
+    ${res.length ? `<div class="card">${res.map(m => `<div class="row"><div class="g"><b>${esc(m.name)}</b><small>متوفر ${m.qty}</small></div><div class="e">${fmt(m.price)}</div><button class="btn sec" data-padd="${esc(m.id)}">＋</button></div>`).join('')}</div>` : ''}
+    <div class="card"><h3>السلة${p.cart.length ? ' (' + p.cart.length + ')' : ''}</h3>${p.cart.map(c => `<div class="row"><div class="g"><b>${esc(c.name)}</b><small>${fmt(c.price)} × ${c.qty}</small></div><button class="btn sec" data-pq="${esc(c.id)}" data-d="-1">−</button><b>${c.qty}</b><button class="btn sec" data-pq="${esc(c.id)}" data-d="1">＋</button><button class="btn sec" data-pdel="${esc(c.id)}">🗑</button></div>`).join('') || empty('السلة فارغة')}
+    ${p.cart.length ? `<dl><div><dt>الإجمالي</dt><dd>${cur(t)}</dd></div></dl><p><button class="btn" id="psell" style="width:100%">بيع نقدي</button></p>` : ''}</div>`;
+  };
+  function sellConfirm() {
+    const p = Store.db.pos; if (!p.cart.length) return;
+    if (!Shift.current()) return toast('لا توجد وردية مفتوحة — افتح وردية من النظام أولاً');
+    const w = Ix.check(), tot = p.cart.reduce((a, c) => a + c.qty * c.price, 0);
+    const d = document.createElement('div'); d.className = 'sheet';
+    d.innerHTML = `<div><h3>تأكيد البيع النقدي</h3>${w.length ? Ix.html(w) : ''}<dl><div><dt>عدد الأصناف</dt><dd>${p.cart.length}</dd></div><div><dt>الإجمالي</dt><dd>${cur(tot)}</dd></div></dl><p><button class="btn" id="ok">${w.length ? 'متابعة رغم التحذير' : 'تأكيد البيع'}</button> <button class="btn sec" id="no">إلغاء</button></p></div>`;
+    d.onclick = e => {
+      if (e.target === d || e.target.id === 'no') d.remove();
+      if (e.target.id === 'ok') {
+        d.remove(); App.draft.ack = Ix.sig(w); const n = Store.db.sales.length;
+        Actions.posSell({ dataset: { kind: 'cash' } }); App.draft.ack = '';
+        if (Store.db.sales.length === n) toast('لم تتم العملية'); else { toast('تم البيع — فاتورة #' + Store.db.sales[0].no); location.hash = '#/sales'; render(); }
+      }
+    };
+    app.appendChild(d);
+  }
+
   V.more = () => `<div class="menu">${MENU.map(m => `<a href="#/${m[0]}"><i>${m[1]}</i>${m[2]}</a>`).join('')}</div><p class="empty">Olivia Mobile · البيانات من نفس قاعدة النظام</p>`;
   V.purchases = () => `<div class="card">${Store.db.purchases.map(p => `<div class="row"><div class="g"><b>فاتورة #${esc(p.no)} — ${esc(D.supName(p.supplierId))}</b><small>${esc(p.date)} · مدفوع ${fmt(p.paid)}</small></div><div class="e">${cur(p.total)}<br><small style="color:var(--red)">متبقي ${fmt(D.remaining(p))}</small></div></div>`).join('') || empty()}</div>`;
   V.suppliers = () => `<div class="card">${Store.db.suppliers.map(s => { const t = D.supStats(s.id); return `<div class="row"><div class="g"><b>${esc(s.name)}</b><small>${t.count} فاتورة · ${esc(s.phone || '')}</small></div><div class="e">${cur(t.rem)}</div></div>`; }).join('') || empty()}</div>`;
@@ -78,6 +107,10 @@
   function bind() {
     app.querySelectorAll('[data-f]').forEach(b => b.onclick = e => { S.f = b.dataset.f; if (b.tagName === 'A') { e.preventDefault(); location.hash = '#/inventory'; } else soft(); });
     app.querySelectorAll('[data-sale]').forEach(b => b.onclick = () => saleSheet(b.dataset.sale));
+    app.querySelectorAll('[data-padd]').forEach(b => b.onclick = () => { Actions.posAdd({ dataset: { id: b.dataset.padd } }); S.q = ''; render(); });
+    app.querySelectorAll('[data-pq]').forEach(b => b.onclick = () => { Actions.posQty({ dataset: { id: b.dataset.pq, d: b.dataset.d } }); render(); });
+    app.querySelectorAll('[data-pdel]').forEach(b => b.onclick = () => { Actions.posDel({ dataset: { id: b.dataset.pdel } }); render(); });
+    const ps = document.getElementById('psell'); if (ps) ps.onclick = sellConfirm;
     ['scan', 'scan2'].forEach(id => { const b = document.getElementById(id); if (b) b.onclick = scan; });
     const g = id => document.getElementById(id);
     if (g('ssave')) g('ssave').onclick = () => { const c = Store.db.settings.supa = Store.db.settings.supa || {}; c.url = g('su').value.trim(); c.key = g('sk').value.trim(); c.on = g('son').checked; Store.save(); toast('تم الحفظ'); };
@@ -92,6 +125,7 @@
   function found(code) {
     const c = String(code).trim(); if (!c) return;
     const m = Store.db.meds.find(x => x.barcode === c), k = !m && window.Cat && Cat.search(c)[0];
+    if (route() === 'pos') { if (!m) return toast('لم يتم العثور على الصنف'); Actions.posAdd({ dataset: { id: m.id } }); S.q = ''; return render(); }
     S.q = c; location.hash = '#/drugs'; render(); toast(m ? m.name + ' — ' + m.qty + ' في المخزن' : k ? k.brand : 'لم يتم العثور على الصنف');
   }
   async function scan() {

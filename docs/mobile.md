@@ -17,7 +17,21 @@ Local storage is the source of truth on each device. To share data, enable Supab
 - Match by `id`. A pull **never deletes** local records.
 - Missing locally → added. Present on both → the copy with the newer `_u` stamp wins (no stamp = oldest).
 - `_u` is stamped only on records whose content changed since the last push/pull (hash map in `localStorage` key `olivia_supa_hash`).
-- Limitation: balances (`boxes`) are last-writer-wins per box, not summed; sync before working on a second device. The mobile app is read/lookup oriented (no sale entry); the 21k catalog is bundled, not synced. The SQL policy is open demo-grade; restrict it before production.
+- Limitation: balances (`boxes`) are last-writer-wins per box, not summed; sync before working on a second device. The mobile app can record a cash sale (see below); credit sales, returns and purchases stay on desktop. The 21k catalog is bundled, not synced. The SQL policy is open demo-grade; restrict it before production.
+
+## Recording a sale on mobile (المزيد ← فاتورة بيع، or the button on Home)
+Search/scan an item → cart (± / delete) → "بيع نقدي" → confirm sheet → done. It calls the **desktop functions unchanged** (`Actions.posAdd/posQty/posDel/posSell` → `completeSale`), so these stay identical to desktop: price comes from the item (no edits), stock cannot go below zero and expired/out-of-stock items are rejected, the sale goes to the "صندوق المبيعات" box, invoice number comes from `pos.no`, an audit-log entry is written, an open shift is required, and drug-interaction/allergy warnings (`Ix.check`) are shown on the confirm sheet and must be acknowledged. Only the UI hooks (`App.render`, `UI.toast`) are redirected to the mobile shell. Cash only, no discount, no credit. The cart is shared with the desktop POS data (`db.pos.cart`).
+
+## Setting up Supabase safely (experimental sync)
+1. Back up first: on desktop export/copy your data (Settings → backup) and keep the file; the sync never deletes local records but a newer remote copy overwrites a local record.
+2. Create a free project at supabase.com. In **SQL Editor** paste and run `docs/supabase.sql` (creates the JSON tables with RLS enabled).
+3. **The shipped policy `olivia_all` is open (anyone with the anon key can read/write).** Before real data: create a Supabase Auth user or restrict the policy (e.g. `using (auth.role() = 'authenticated')`), and keep the project URL private.
+4. Settings → API: copy **Project URL** and the **anon / public key only**. Never put the `service_role` key in the app or in git — it bypasses RLS.
+5. Enter them in Desktop: الإعدادات → النظام → "الربط مع Supabase" (URL, anon key, tick تفعيل, حفظ). Mobile: المزيد ← المزامنة والإعدادات.
+6. Test: on desktop press "مزامنة الآن" (push), check rows in Supabase Table Editor; then on the phone press "سحب" and confirm the cash balance equals desktop's. Test with a copy/demo data before the real pharmacy database.
+
+## Android build status
+`npm install`, `npx cap add android` and `npm run sync` (= build www + `cap sync`) succeed; the generated Android project contains the web assets and the ML Kit barcode plugin. `assembleDebug` was **not** run: no Android SDK/ANDROID_HOME in the build environment. Run it locally: `cd mobile/android && gradlew assembleDebug` (needs Android Studio / SDK + JDK 17), after adding the CAMERA permission to `AndroidManifest.xml`.
 
 ## Quick run
 ```
