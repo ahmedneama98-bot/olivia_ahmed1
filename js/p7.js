@@ -15,12 +15,30 @@ const Perm = {
 };
 
 const Cat = {
-  all() { return Store.db.catalog; },
-  get(id) { return Store.db.catalog.find(c => c.id === id); },
-  byBarcode(b) { b = String(b || '').trim(); return b ? Store.db.catalog.find(c => c.barcode === b) : null; },
+  /* PDF-imported drugs live in js/catalog-seed.js (read-only reference list, not in localStorage); a record is copied into db.catalog only when edited, and deleted ones are listed in settings.hiddenSeed */
+  seed: [], seedId: new Map(), seedBc: new Map(), seedKey: null,
+  init(db) {
+    const own = new Set(db.catalog.map(c => c.id)), hid = new Set(db.settings.hiddenSeed || []), ownBc = new Set(db.catalog.map(c => c.barcode).filter(Boolean)), raw = typeof CAT_PDF !== 'undefined' ? CAT_PDF : [];
+    Cat.seed = []; Cat.seedId = new Map(); Cat.seedBc = new Map(); Cat.seedKey = null;
+    raw.forEach((r, i) => {
+      const id = 's' + (i + 1); if (own.has(id) || hid.has(id) || (r[1] && ownBc.has(r[1]))) return;
+      const c = Object.assign(Cat.blank(), { id, brand: r[0], barcode: r[1] || '', ingredient: r[2] || '', generic: r[2] || '', form: r[3] || '', strength: r[4] || '', refCost: r[5] || 0, refPrice: r[6] || 0, source: 'pdf', createdAt: '2026-12-25' }); c._seed = 1; c._q = cn(c.brand + ' ' + c.ingredient);
+      Cat.seed.push(c); Cat.seedId.set(id, c); if (c.barcode && !Cat.seedBc.has(c.barcode)) Cat.seedBc.set(c.barcode, c);
+    });
+  },
+  own(c) {
+    if (!c._seed) return c; delete c._seed; delete c._q; Cat.seed.splice(Cat.seed.indexOf(c), 1); Cat.seedId.delete(c.id); if (Cat.seedBc.get(c.barcode) === c) Cat.seedBc.delete(c.barcode); Cat.seedKey = null; Store.db.catalog.push(c); return c;
+  },
+  all() { return Store.db.catalog.length ? Store.db.catalog.concat(Cat.seed) : Cat.seed; },
+  get(id) { return Store.db.catalog.find(c => c.id === id) || Cat.seedId.get(id); },
+  byBarcode(b) { b = String(b || '').trim(); return b ? (Store.db.catalog.find(c => c.barcode === b) || Cat.seedBc.get(b) || null) : null; },
+  unstocked() { const ids = new Set(), bcs = new Set(); Store.db.meds.forEach(m => { if (m.catalogId) ids.add(m.catalogId); if (m.barcode) bcs.add(m.barcode); }); return Cat.all().filter(c => !ids.has(c.id) && !(c.barcode && bcs.has(c.barcode))).length; },
   key(c) { return [cn(c.brand), cn(c.strength), c.form, cn(c.company), c.packCount, cn(c.packSize)].join('|'); },
   dupOf(d, exceptId) {
-    return Store.db.catalog.find(c => c.id !== exceptId && ((d.barcode && c.barcode === d.barcode) || (Cat.key(c) === Cat.key(d) && !(d.barcode && c.barcode)))) || null;
+    const hit = Store.db.catalog.find(c => c.id !== exceptId && ((d.barcode && c.barcode === d.barcode) || (Cat.key(c) === Cat.key(d) && !(d.barcode && c.barcode)))); if (hit) return hit;
+    if (d.barcode) { const s = Cat.seedBc.get(d.barcode); if (s && s.id !== exceptId) return s; }
+    if (!Cat.seedKey) { Cat.seedKey = new Map(); Cat.seed.forEach(c => { const k = Cat.key(c); (Cat.seedKey.get(k) || Cat.seedKey.set(k, []).get(k)).push(c); }); }
+    return (Cat.seedKey.get(Cat.key(d)) || []).find(c => c.id !== exceptId && !(d.barcode && c.barcode)) || null;
   },
   medFor(c) { return Store.db.meds.find(m => m.catalogId === c.id) || (c.barcode ? Store.db.meds.find(m => m.barcode === c.barcode) : null) || null; },
   stock(c) { const m = Cat.medFor(c); return m ? m.qty : 0; },
@@ -41,7 +59,7 @@ const Cat = {
     const bad = Cat.badBarcode(o.barcode); if (bad) return { err: bad };
     const probe = Object.assign({}, old || Cat.blank(), o), dup = Cat.dupOf(probe, id);
     if (dup) return { err: `الدواء مسجل مسبقاً: ${dup.brand} ${dup.strength || ''} (${dup.barcode || 'بدون باركود'})`, dup };
-    const m0 = old && Cat.medFor(old);
+    if (old) Cat.own(old); const m0 = old && Cat.medFor(old);
     if (o.barcode) { const mm = Store.db.meds.find(m => m.barcode === o.barcode && (!m0 || m.id !== m0.id) && m.catalogId !== id); if (mm && (!old || mm.catalogId !== id)) { const cc = Store.db.catalog.find(c => c.id === mm.catalogId); if (!cc || cc.id !== id) return { err: 'الباركود مستخدم لصنف في المخزن: ' + mm.name }; } }
     let c; if (old) { c = Object.assign(old, o); if (o.barcode !== undefined && o.barcode !== old.barcode) c.barcodeUnverified = false; } else { c = Object.assign(Cat.blank(), o, { id: 'c' + uid() }); Store.db.catalog.unshift(c); }
     if (o.barcode) c.barcodeUnverified = false;
@@ -53,9 +71,19 @@ const Cat = {
     const c = Object.assign(Cat.blank(), { id: 'c' + uid(), brand: m.name, ingredient: m.ingredient || '', generic: ING_AR[m.ingredient] ? m.ingredient : (m.ingredient || ''), form: TYPE_FORM[m.type] || '', barcode: m.barcode || '', barcodeUnverified: /^622\d{10}$/.test(m.barcode || ''), source: 'inventory' });
     Store.db.catalog.push(c); m.catalogId = c.id; return c;
   },
+  /* one-time: items that had stock in the PDF inventory report become stock records (no purchase/cash entry is created) */
+  importPdf(db) {
+    if (db.settings.pdfImported || typeof CAT_PDF === 'undefined') return; db.settings.pdfImported = 1;
+    CAT_PDF.forEach((r, i) => {
+      if (!(r[7] > 0)) return; const c = Cat.seedId.get('s' + (i + 1)); if (!c) return;
+      const ex = db.meds.find(m => m.barcode && m.barcode === c.barcode); if (ex) { Cat.own(c); ex.catalogId = c.id; return; }
+      Cat.own(c); const mm = /^(\d{1,2})\/(\d{4})$/.exec(r[8] || ''), exp = mm ? mm[2] + '-' + mm[1].padStart(2, '0') + '-' + String(new Date(+mm[2], +mm[1], 0).getDate()).padStart(2, '0') : '';
+      db.meds.push({ id: 'm' + uid(), wasted: false, name: c.brand + (c.strength ? ' ' + c.strength : ''), barcode: c.barcode, catalogId: c.id, type: FORM_TYPE[c.form] || 'حبوب', color: '#10b981', ingredient: c.ingredient, qty: r[7], min: db.settings.minQty || 10, price: r[6] || 0, cost: r[5] || 0, expiry: exp || dstr(730), expiryUnknown: !exp, location: db.locations[0], supplier: '' });
+    });
+  },
   search(q) {
-    q = cn(q); const d = q.replace(/\D/g, '');
-    return Store.db.catalog.filter(c => !q || cn(c.brand).includes(q) || cn(c.generic).includes(q) || cn(c.ingredient).includes(q) || cn(c.company).includes(q) || (d.length >= 4 && (c.barcode || '').includes(d)));
+    q = cn(q); const d = q.replace(/\D/g, ''), all = Cat.all(); if (!q) return all;
+    return all.filter(c => c._q !== undefined ? c._q.includes(q) || (d.length >= 4 && c.barcode.includes(d)) : (cn(c.brand).includes(q) || cn(c.generic).includes(q) || cn(c.ingredient).includes(q) || cn(c.company).includes(q) || (d.length >= 4 && (c.barcode || '').includes(d))));
   }
 };
 
@@ -71,7 +99,8 @@ Migrate = function (db) {
     CAT_SEED.forEach(r => { if (db.catalog.some(c => cn(c.brand).includes(cn(r[0])))) return; db.catalog.push(Object.assign(Cat.blank(), { id: 'c' + uid(), brand: r[0], generic: r[1], ingredient: r[2], strength: r[3], form: r[4], category: r[5], source: 'seed' })); });
   }
   db.meds.forEach(m => { if (!m.catalogId) { const c = db.catalog.find(x => x.barcode && x.barcode === m.barcode); if (c) m.catalogId = c.id; } });
-  db.schema = 5;
+  Cat.init(db); Cat.importPdf(db);
+  db.schema = Math.max(db.schema || 0, 6);
 };
 window.Migrate = Migrate;
 
@@ -115,7 +144,7 @@ const catModal = (c, cb) => UI.modal({
   }
 });
 const thumb = c => c.image ? `<img class="cimg" src="${esc(c.image)}" alt="">` : '<div class="cimg ph">💊</div>';
-const catCard = c => { const m = Cat.medFor(c), iss = Cat.issues(c); return `<div class="cat-card">${c.image ? `<img class="cimg big" src="${esc(c.image)}">` : '<div class="cimg big ph">💊<small>لا توجد صورة</small></div>'}<div class="cat-info"><h3>${esc(c.brand)} ${esc(c.strength)}</h3><div class="kv"><span>الاسم العلمي</span><b>${esc(c.generic || c.ingredient || '—')}</b></div><div class="kv"><span>النوع / التركيز</span><b>${esc(c.form || '—')} · ${esc(c.strength || '—')}</b></div><div class="kv"><span>الشركة / البلد</span><b>${esc(c.company || '—')} ${c.country ? '· ' + esc(c.country) : ''}</b></div><div class="kv"><span>العبوة</span><b>${c.packCount ? c.packCount + ' حبة' : '—'} ${c.packSize ? '· ' + esc(c.packSize) : ''}</b></div><div class="kv"><span>الباركود</span><b dir="ltr">${esc(c.barcode || '—')}</b></div><div class="kv"><span>الرصيد الحالي</span><b class="${m && m.qty > 0 ? 't-g' : 't-r'}">${m ? m.qty : 0}</b></div>${m ? `<div class="kv"><span>سعر الشراء / البيع</span><b>${fmt(m.cost)} / ${fmt(m.price)}</b></div>` : ''}${iss.length ? `<div>${iss.map(i => `<span class="badge b-o">${i}</span>`).join(' ')}</div>` : ''}</div></div>`; };
+const catCard = c => { const m = Cat.medFor(c), iss = Cat.issues(c); return `<div class="cat-card">${c.image ? `<img class="cimg big" src="${esc(c.image)}">` : '<div class="cimg big ph">💊<small>لا توجد صورة</small></div>'}<div class="cat-info"><h3>${esc(c.brand)} ${esc(c.strength)}</h3><div class="kv"><span>الاسم العلمي</span><b>${esc(c.generic || c.ingredient || '—')}</b></div><div class="kv"><span>النوع / التركيز</span><b>${esc(c.form || '—')} · ${esc(c.strength || '—')}</b></div><div class="kv"><span>الشركة / البلد</span><b>${esc(c.company || '—')} ${c.country ? '· ' + esc(c.country) : ''}</b></div><div class="kv"><span>العبوة</span><b>${c.packCount ? c.packCount + ' حبة' : '—'} ${c.packSize ? '· ' + esc(c.packSize) : ''}</b></div><div class="kv"><span>الباركود</span><b dir="ltr">${esc(c.barcode || '—')}</b></div>${c.refPrice ? `<div class="kv"><span>سعر مرجعي (شراء / بيع)</span><b>${fmt(c.refCost)} / ${fmt(c.refPrice)}</b></div>` : ''}<div class="kv"><span>الرصيد الحالي</span><b class="${m && m.qty > 0 ? 't-g' : 't-r'}">${m ? m.qty : 0}</b></div>${m ? `<div class="kv"><span>سعر الشراء / البيع</span><b>${fmt(m.cost)} / ${fmt(m.price)}</b></div>` : ''}${iss.length ? `<div>${iss.map(i => `<span class="badge b-o">${i}</span>`).join(' ')}</div>` : ''}</div></div>`; };
 
 /* ---------- catalog page ---------- */
 const PAGE = 50;
@@ -124,7 +153,8 @@ Pages.catalog = {
   main(sub, arg, st) {
     if (sub === 'import') return catImportPage();
     const all = Cat.all(), f = st.cf || 'all', q = st.cq || '';
-    const hasImg = c => !!c.image, st0 = c => Cat.stock(c) <= 0;
+    const stIds = new Set(), stBc = new Set(); Store.db.meds.forEach(m => { if (m.qty > 0) { if (m.catalogId) stIds.add(m.catalogId); if (m.barcode) stBc.add(m.barcode); } });
+    const hasImg = c => !!c.image, st0 = c => !(stIds.has(c.id) || (c.barcode && stBc.has(c.barcode)));
     const flt = { all: () => true, zero: st0, stock: c => !st0(c), img: hasImg, noimg: c => !hasImg(c), review: c => Cat.issues(c).length > 0 };
     const list = Cat.search(q).filter(flt[f] || flt.all), pages = Math.max(1, Math.ceil(list.length / PAGE)), pg = Math.min(Number(st.cpg) || 0, pages - 1), rows = list.slice(pg * PAGE, pg * PAGE + PAGE);
     const chip = (k, l, n) => `<span class="chip ${f === k ? 'on' : ''}" data-act="catFilter" data-v="${k}">${l} (${int(n)})</span>`;
@@ -144,7 +174,7 @@ Actions.catView = el => { const c = Cat.get(el.dataset.id); UI.modal({ title: '�
 Actions.catDel = el => {
   if (!Perm.edit()) return Perm.denied('حذف دواء من الكتالوج'); const c = Cat.get(el.dataset.id);
   if (Cat.medFor(c)) return UI.toast('لا يمكن حذف دواء مرتبط بسجل مخزون موجود', 'err');
-  UI.confirm(`حذف <b>${esc(c.brand)}</b> من الكتالوج؟`, () => { Store.db.catalog = Store.db.catalog.filter(x => x.id !== c.id); Repo.audit('حذف دواء من الكتالوج', c.brand); App.render(); }, 'حذف');
+  UI.confirm(`حذف <b>${esc(c.brand)}</b> من الكتالوج؟`, () => { if (c._seed) { (Store.db.settings.hiddenSeed = Store.db.settings.hiddenSeed || []).push(c.id); Cat.seed.splice(Cat.seed.indexOf(c), 1); Cat.seedId.delete(c.id); Cat.seedBc.delete(c.barcode); Cat.seedKey = null; } else Store.db.catalog = Store.db.catalog.filter(x => x.id !== c.id); Repo.audit('حذف دواء من الكتالوج', c.brand); App.render(); }, 'حذف');
 };
 Actions.catScan = el => {
   const v = el.value.trim(); el.value = ''; if (!v) return; const c = Cat.byBarcode(v);

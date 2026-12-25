@@ -95,7 +95,7 @@ const D = {
     return 'ok';
   },
   inv() {
-    const db = Store.db, cat = db.settings.catalog || 0, r = { total: db.meds.length + cat, ok: 0, low: 0, out: cat, expired: 0, near: 0, damaged: 0, units: 0, value: 0, waste: 0, expiredQty: 0 };
+    const db = Store.db, cat = typeof Cat !== 'undefined' ? Cat.unstocked() : (db.settings.catalog || 0), r = { total: db.meds.length + cat, ok: 0, low: 0, out: cat, expired: 0, near: 0, damaged: 0, units: 0, value: 0, waste: 0, expiredQty: 0 };
     db.meds.forEach(m => {
       const s = D.medState(m); if (s !== 'low') r[s]++;
       if (m.qty > 0 && m.qty <= (m.min || db.settings.minQty)) r.low++;
