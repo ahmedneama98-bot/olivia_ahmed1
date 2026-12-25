@@ -243,7 +243,7 @@ Pages.inventory = {
 };
 document.addEventListener('submit', e => {
   if (e.target.id === 'addMedForm') { e.preventDefault(); saveMed(Object.fromEntries(new FormData(e.target))); location.hash = '#/inventory/list'; }
-  if (e.target.id === 'invSettings') { e.preventDefault(); const v = Object.fromEntries(new FormData(e.target)); Store.db.settings = { nearDays: Number(v.nearDays), minQty: Number(v.minQty) }; Store.log('تعديل إعدادات المخزن', ''); save(); UI.toast('تم حفظ الإعدادات'); }
+  if (e.target.id === 'invSettings') { e.preventDefault(); const v = Object.fromEntries(new FormData(e.target)); Object.assign(Store.db.settings, { nearDays: Number(v.nearDays), minQty: Number(v.minQty) }); Store.log('تعديل إعدادات المخزن', ''); save(); UI.toast('تم حفظ الإعدادات'); }
 });
 Actions.none = () => { };
 Actions.invQuick = el => { App.draft.invq = el.value; location.hash = '#/inventory/list'; };
