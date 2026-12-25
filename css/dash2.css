@@ -123,3 +123,16 @@ body.dark .dn-tools button { background: #1f332b; color: #e5f3ee; }
 }
 @media print { .dn-side, .dn-top { display: none; } }
 @media (max-width: 800px) { .dn-banner .bq { display: none; } .dn-banner { padding: 12px; } .dn-banner h1 { font-size: 26px; } }
+
+/* top navbar replaces the sidebar */
+.dn-side{display:none}
+.dn-tnav{display:flex;gap:6px;overflow-x:auto;padding:8px;margin-bottom:12px;background:linear-gradient(90deg,#0a5a46,#063b2d);border-radius:16px;scrollbar-width:thin}
+.dn-tnav a{display:flex;align-items:center;gap:7px;padding:8px 12px;border-radius:12px;color:#d9efe7;font-size:13px;text-decoration:none;white-space:nowrap;flex:none}
+.dn-tnav a:hover{background:rgba(255,255,255,.12)}
+.dn-tnav a.on{background:linear-gradient(90deg,#16b383,#0f9a73);color:#fff;font-weight:700;box-shadow:0 4px 12px rgba(0,0,0,.25)}
+.dn-tnav svg{width:18px;height:18px;display:block}
+.dn-botb{background:#1f2d3d;color:#fff}
+.dn-main{padding:14px 22px 24px;width:100%}
+@media(min-width:1100px){.dn-tnav{flex-wrap:wrap;overflow:visible}}
+body.dark .dn-tnav{background:linear-gradient(90deg,#0a3f31,#052a21)}
+@media print{.dn-tnav{display:none}}

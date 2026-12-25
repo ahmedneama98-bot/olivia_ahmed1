@@ -30,3 +30,6 @@
 - 10 Employees: table avatars and duplicate classic stat cards in overview hidden.
 - 11 Audit log: no IP column exists in the table.
 Classic style, data and financial figures unchanged.
+
+## Dashboard top navbar
+- New dashboard: green sidebar removed; all 14 nav items now in a horizontal top bar under the header (wraps on wide screens, scrolls horizontally on narrow), active highlight and routes kept. Assistant is a compact header button; logo stays in header. Content is full width. Classic dashboard unchanged.

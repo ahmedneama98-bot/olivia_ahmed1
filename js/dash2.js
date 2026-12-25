@@ -117,15 +117,15 @@
     const kpi = (cls, ico, lbl, val, g, vals, col, hint) => `<div class="dn-kpi ${cls}"><div class="ki">${ico}</div><div class="kb"><div class="kl">${lbl}</div><div class="kv">${val}</div><div class="kg">${g || ''}${hint ? `<small>${hint}</small>` : ''}</div></div>${vals ? spark(vals, col) : '<svg class="dn-spark" viewBox="0 0 160 46" preserveAspectRatio="none"><path d="M0 34 C30 14 50 44 85 28 S135 12 160 26 V46 H0Z" fill="#0f9d8a" opacity=".18"/></svg>'}</div>`;
     const seg = [['متوفر', inv.ok - inv.near, '#22a05a'], ['قريب الانتهاء', inv.near, '#f59e0b'], ['منتهي الصلاحية', inv.expired, '#ef4444'], ['منخفض المخزون', inv.low, '#3b82f6'], ['نفد المخزون', inv.out, '#cbd5d1']];
     return `<div class="dn-shell">
-    <aside class="dn-side"><div class="dn-logo">${logo}<b>OLIVIA</b><small>Pharmacy</small></div><nav>${nav}</nav>
-      <a class="dn-bot" href="#/smart"><div class="bot">${IC.ai}</div><div><b>المساعد الذكي</b><small><i></i> جاهز للمساعدة</small></div></a></aside>
     <div class="dn-main">
       <header class="dn-top"><div class="dn-brand"><div class="dn-blogo">${logo}</div><div><h2>${ph}</h2><small>معاً من أجل صحة أفضل</small></div></div>
+        <a class="dn-btn dn-botb" href="#/smart" title="المساعد الذكي"><span>${IC.ai}</span><small>المساعد</small></a>
         <a class="dn-btn" href="#/help"><span>${IC.support}</span><small>الدعم</small></a>
         <button class="dn-btn bell" data-act="bell">${IC.bell}<b>${n > 99 ? '99+' : n}</b></button>
         <div class="dn-trial">${IC.cal}<span>نسخة تجريبية - متبقي 2 يوم و 23 ساعة</span></div>
         <div class="dn-tools"><button data-act="lang" title="اللغة">${IC.globe}</button><button data-act="dark" title="الوضع الليلي">${IC.moon}</button><button data-act="refresh" title="تحديث">${IC.refresh}</button><button data-act="logout" class="pw" title="خروج">${IC.power}</button></div>
         <div class="dn-user" data-act="userSwitch"><div class="av">${esc(user.name[0])}</div><div><b>${esc(user.name)}</b><small>${role}</small></div></div></header>
+      <nav class="dn-tnav">${nav}</nav>
       <section class="dn-banner"><div class="bq">"الصحة ... هي ثروتك الحقيقية"</div><div class="bt"><h1>${h < 12 ? 'صباح الخير' : 'مساء الخير'}</h1><p>مرحباً بك في نظام ${ph}</p></div>
         <svg class="bh" viewBox="0 0 120 120"><path d="M60 100S14 72 14 42a22 22 0 0146-7 22 22 0 0146 7c0 30-46 58-46 58z" fill="#16a37a"/><path d="M20 56h22l8-16 12 32 8-16h30" transform="translate(-6 -4) scale(.95)" fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/></svg></section>
       <section class="dn-kpis">
