@@ -8,7 +8,7 @@
     "serve": "node scripts/build-www.js && npx http-server www -p 8100 -c-1",
     "add:android": "npx cap add android",
     "add:ios": "npx cap add ios",
-    "sync": "node scripts/build-www.js && npx cap sync",
+    "sync": "node scripts/build-www.js && npx cap sync && node scripts/patch-native.js",
     "android": "npm run sync && npx cap open android",
     "ios": "npm run sync && npx cap open ios"
   },

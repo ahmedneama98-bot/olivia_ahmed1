@@ -47,3 +47,25 @@ Camera permissions: add `NSCameraUsageDescription` to `ios/App/App/Info.plist`; 
 
 ## Verified / not verified
 Verified headlessly: build script, all 13 mobile routes render at 390x844 with 0 JS errors, no horizontal overflow, cash balance equals desktop (2,902,711.33), invoice sheet, drug search, desktop 19 routes still 0 errors. Not verified: real Android device, any iOS build (needs Mac/Xcode), native barcode scan, live Supabase (push/pull logic tested against a mocked REST backend: push 199 rows, pull added 1 / updated 1 by newer _u, local data kept).
+
+
+## صلاحية الكاميرا وبناء iOS / CI
+
+### Android CAMERA permission
+`android/` و`ios/` مولّدان وغير ملتزَم بهما (gitignored). لذلك تُضاف الصلاحيات عبر `mobile/scripts/patch-native.js` (idempotent) ويعمل تلقائياً ضمن `npm run sync` بعد `cap sync`. يضيف `android.permission.CAMERA` + `uses-feature camera required=false` إلى `AndroidManifest.xml`، و`NSCameraUsageDescription` إلى `ios/App/App/Info.plist` إن وُجد. يمكن تشغيله يدوياً: `node scripts/patch-native.js` بعد أي `npx cap add android|ios`.
+
+### iOS (Mac + Xcode)
+1. `cd mobile; npm ci; npx cap add ios; npm run sync` (يضيف `NSCameraUsageDescription` تلقائياً؛ تحقق منه في Info.plist).
+2. `npx cap open ios` ثم في Xcode: Target App > Signing & Capabilities: اختر Team، Bundle Identifier `com.olivia.pharmacy.mobile`، فعّل Automatically manage signing.
+3. اختر Any iOS Device (arm64) > Product > Archive > Distribute App > App Store Connect > Upload (TestFlight).
+
+### GitHub Actions (`.github/workflows/mobile.yml`)
+- Job `android`: على PR/tag/يدوي يبني Debug APK ويرفعه Artifact `olivia-android-debug-apk`. على tag بصيغة `mobile-v*` يُرفق APK بـ GitHub Release. إن وُجد سرّ `ANDROID_KEYSTORE_BASE64` يبني أيضاً Release AAB موقّعاً (Artifact `olivia-android-release-aab`)، وإلا يُتخطى.
+- Job `ios-testflight`: يدوي فقط (`workflow_dispatch` مع تفعيل `ios_testflight`)، على macOS، ويرفع إلى TestFlight.
+- لم يُجرَّب التنفيذ الفعلي هنا (لا يمكن تشغيل Actions محلياً)؛ جرى التحقق من صحة YAML وبنية الـ jobs فقط.
+
+الأسرار (GitHub > Settings > Secrets and variables > Actions) — بالاسم فقط، لا تُحفظ في المستودع، ولا تستخدم `service_role` أبداً:
+- Android (اختياري): `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`.
+- iOS: `IOS_CERT_P12_BASE64`, `IOS_CERT_PASSWORD`, `IOS_PROFILE_BASE64`, `IOS_PROFILE_NAME`, `IOS_TEAM_ID`, `IOS_KEYCHAIN_PASSWORD`, `ASC_KEY_ID`, `ASC_ISSUER_ID`, `ASC_KEY_P8_BASE64`.
+
+> ملاحظة: PR #2 مبني فوق فرع PR #1؛ يجب إعادة توجيه (retarget) PR #2 إلى `main` بعد دمج PR #1.
