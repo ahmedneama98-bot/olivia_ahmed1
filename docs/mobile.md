@@ -69,3 +69,15 @@ Verified headlessly: build script, all 13 mobile routes render at 390x844 with 0
 - iOS: `IOS_CERT_P12_BASE64`, `IOS_CERT_PASSWORD`, `IOS_PROFILE_BASE64`, `IOS_PROFILE_NAME`, `IOS_TEAM_ID`, `IOS_KEYCHAIN_PASSWORD`, `ASC_KEY_ID`, `ASC_ISSUER_ID`, `ASC_KEY_P8_BASE64`.
 
 > ملاحظة: PR #2 مبني فوق فرع PR #1؛ يجب إعادة توجيه (retarget) PR #2 إلى `main` بعد دمج PR #1.
+
+## قسم «الهاتف» في النظام المكتبي
+تبويب «الهاتف» (`#/phone`، ملف `js/phone.js`) في الشريط العلوي الأفقي لكل الصفحات: يعرض للقراءة فقط رصيد الخزينة وصندوق المبيعات وعدد الفواتير وحالة المخزن، حالة الربط مع Supabase (حقول URL وanon key؛ يُرفض مفتاح `service_role` تلقائياً)، أزرار سحب/رفع/مزامنة ثنائية (نفس إجراءات `js/supa-sync.js`) مع تحذير النسخة الاحتياطية وRLS، وروابط تنزيل حقيقية فقط: صفحة تشغيلات GitHub Actions (Artifact باسم `olivia-android-debug-apk`) وصفحة Releases. لا توجد إصدارات منشورة بعد، وiOS يتطلب TestFlight/توقيع. لا يغيّر أي دالة مالية.
+
+## خطوات الدمج (الحالة وقت الكتابة)
+- PR #1 (`ahmedneama98-bot-olivia-drugs-import` ← `main`): مفتوح وقابل للدمج، لم يُدمج.
+- PR #2 (`ahmedneama98-bot-olivia-mobile`): مفتوح، قاعدته حالياً فرع PR #1 (مُكدَّس).
+الترتيب الصحيح:
+1. راجع ثم ادمج PR #1 في `main` (يُفضّل Merge commit أو Squash مع الانتباه أدناه).
+2. غيّر قاعدة PR #2 إلى `main`: `gh pr edit 2 --base main` (أو Edit في واجهة GitHub). إن اخترت Squash لـ #1 فقد تظهر تعارضات؛ حينها `git rebase --onto origin/main <آخر-commit-من-#1> ahmedneama98-bot-olivia-mobile` ثم `git push --force-with-lease`.
+3. انتظر نجاح workflow الموبايل ثم ادمج PR #2.
+4. بعد الدمج: أنشئ وسم `mobile-vX.Y` ليُرفق APK تلقائياً بـ Release، وأعد بناء المثبّت المكتبي: `npm run dist`.
