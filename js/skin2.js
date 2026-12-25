@@ -75,8 +75,18 @@
   wrapMain('smart', { '': smartMain, overview: smartMain });
 
   /* ---- banner + KPIs ---- */
-  const kp = (cls, ico, label, val, hint) => `<div class="sk-kpi ${cls}"><div class="ki">${IC[ico] || ''}</div><div><div class="kl">${label}</div><div class="kv">${val}</div>${hint ? `<small>${hint}</small>` : ''}</div></div>`;
-  const CFG = {
+  let curTab = '';
+  const COL = { g: '#10b981', b: '#3b82f6', p: '#8b5cf6', o: '#f59e0b', r: '#ef4444' };
+  function series() {
+    const db = Store.db, src = curTab === 'purchases' ? db.purchases : db.sales, out = [];
+    for (let i = 6; i >= 0; i--) { const d = dstr(-i); out.push(src.filter(x => x.date === d && !x.returned).reduce((a, x) => a + (x.total || 0), 0)); }
+    return out;
+  }
+  function spark(cls) {
+    const s = series(), mx = Math.max(1, ...s);
+    return `<svg class="sk-spark" viewBox="0 0 70 34" aria-hidden="true">${s.map((v, i) => { const h = Math.max(3, v / mx * 30); return `<rect x="${i * 10}" y="${34 - h}" width="6" height="${h}" rx="2" fill="${COL[cls]}" opacity="${.35 + i * .09}"/>`; }).join('')}</svg>`;
+  }
+  const kp = (cls, ico, label, val, hint) => `<div class="sk-kpi ${cls}"><div class="ki">${IC[ico] || ''}</div><div class="kb"><div class="kl">${label}</div><div class="kv">${val}</div>${hint ? `<small>${hint}</small>` : ''}</div>${spark(cls)}</div>`;  const CFG = {
     sales: { t: 'المبيعات', s: 'إدارة فواتير ومبيعات الصيدلية', ico: 'cart', badge: 'نشط', pills: [['blue', 'cart', 'بيع جديد', '#/pos'], ['amber', 'refresh', 'إضافة مرتجع', '#/cash/sales'], ['gray', 'doc', 'تصدير تقرير', 'data-act="exportCsv" data-name="sales"']],
       k() { const T = D.profit(D.period('today')), M = D.profit(D.period('month')), rs = Store.db.sales.filter(s => s.returned); return [kp('g', 'chart', 'إجمالي المبيعات', money(T.revenue), 'إجمالي مبيعات اليوم'), kp('b', 'receipt', 'عدد الفواتير', f0(T.count) + ' فاتورة', f0(Store.db.sales.length) + ' عملية مسجلة'), kp('r', 'refresh', 'المرتجعات', money(rs.reduce((a, s) => a + s.total, 0)), f0(rs.length) + ' فواتير مسترجعة'), kp('p', 'trend', 'صافي الأرباح', money(M.net), 'هذا الشهر')]; } },
     purchases: { t: 'المشتريات والدفعات', s: 'إدارة فواتير الشراء، حسابات الموردين والدفعات المالية', ico: 'cart', pills: [['green', 'cart', 'فاتورة شراء جديدة', 'data-act="purAdd"'], ['blue', 'users', 'إضافة مورد', 'data-act="supAdd"'], ['amber', 'doc', 'تقرير المشتريات', '#/purchases/invoices']],
@@ -103,11 +113,32 @@
   function db_credit() { return new Set(Store.db.sales.filter(s => s.type === 'credit' && !s.returned && !s.paid).map(s => s.customer)).size; }
   const EXTRA = { sales: 1 };
 
+  function repChart() {
+    const st = App.state, per = st.rper || 'week', n = per === 'week' ? 7 : per === 'month' ? 30 : per === 'year' ? 12 : 1;
+    const pts = [];
+    for (let i = n - 1; i >= 0; i--) {
+      let f, lab;
+      if (per === 'year') { const d = new Date(); d.setMonth(d.getMonth() - i, 1); const k = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0'); f = x => x.slice(0, 7) === k; lab = k.slice(5); }
+      else { const d = dstr(-i); f = x => x === d; lab = d.slice(5); }
+      const P = D.profit(f); pts.push({ lab, s: P.revenue, n: P.net, e: P.exp });
+    }
+    const W = 640, H = 200, mx = Math.max(1, ...pts.flatMap(p => [p.s, p.n, p.e])), mn = Math.min(0, ...pts.map(p => p.n));
+    const X = i => 30 + i * (W - 50) / Math.max(1, pts.length - 1), Y = v => 10 + (H - 40) * (1 - (v - mn) / (mx - mn || 1));
+    const path = k => pts.map((p, i) => (i ? 'L' : 'M') + X(i).toFixed(1) + ' ' + Y(p[k]).toFixed(1)).join(' ');
+    const area = k => path(k) + ` L${X(pts.length - 1)} ${H - 30} L${X(0)} ${H - 30}Z`;
+    const ser = [['s', '#10b981', 'المبيعات'], ['n', '#8b5cf6', 'صافي الأرباح'], ['e', '#f59e0b', 'المصروفات']];
+    const tab = (k, l) => `<span class="${per === k ? 'on' : ''}" data-act="setSt" data-k="rper" data-v="${k}">${l}</span>`;
+    const tot = k => pts.reduce((a, p) => a + p[k], 0);
+    return `<div class="sk-card sk-rep"><div class="sk-tabs">${tab('week', 'هذا الأسبوع')}${tab('month', 'هذا الشهر')}${tab('year', 'السنة')}</div>
+      <svg viewBox="0 0 ${W} ${H}" class="sk-area">${ser.map(s => `<path d="${area(s[0])}" fill="${s[1]}" opacity=".12"/><path d="${path(s[0])}" fill="none" stroke="${s[1]}" stroke-width="2.5" stroke-linejoin="round"/>`).join('')}
+      ${pts.map((p, i) => (pts.length < 14 || i % 5 === 0) ? `<text x="${X(i)}" y="${H - 10}" font-size="10" text-anchor="middle" fill="#64748b">${p.lab}</text>` : '').join('')}</svg>
+      <div class="sk-legend">${ser.map(s => `<span><i style="background:${s[1]}"></i>${s[2]}: <b>${money(tot(s[0]))}</b></span>`).join('')}</div></div>`;
+  }
   function bannerHtml(tab) {
     const c = CFG[tab]; if (!c) return '';
-    let ks = ''; try { ks = c.k().join(''); } catch (e) { ks = ''; }
-    return `<div class="sk-top"><section class="sk-banner"><div class="sk-bi">${IC[c.ico] || ''}</div><div class="sk-bt"><h1>${c.t}</h1><p>${c.s}</p>${c.badge ? `<span class="sk-badge">● ${c.badge}</span>` : ''}</div></section>
-      <div class="sk-pills">${c.pills.map(p => btn(p[0], p[1], p[2], p[3])).join('')}</div><section class="sk-kpis">${ks}</section></div>`;
+    curTab = tab; let ks = ''; try { ks = c.k().join(''); } catch (e) { ks = ''; }
+    return `<div class="sk-top"><section class="sk-banner"><div class="sk-bi">${IC[c.ico] || ''}</div><div class="sk-bt"><h1>${c.t}</h1><p>${c.s}</p>${c.badge ? `<span class="sk-badge">● ${c.badge}</span>` : ''}</div><img class="sk-ill" src="img/ban-${tab}.png" alt=""></section>
+      <div class="sk-pills">${c.pills.map(p => btn(p[0], p[1], p[2], p[3])).join('')}</div><section class="sk-kpis">${ks}</section>${tab === 'reports' ? repChart() : ''}</div>`;
   }
 
   const render = App.render;
