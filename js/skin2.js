@@ -145,7 +145,7 @@
   App.render = function () {
     render.apply(this, arguments);
     const r = this.route(), skin = on() && !(r.tab === 'dashboard' || r.tab === 'pos');
-    document.body.classList.toggle('sk', skin);
+    document.body.classList.toggle('sk', skin); document.body.dataset.skTab = skin ? r.tab + (r.sub ? '' : '-root') : '';
     if (!skin) return;
     const host = document.querySelector('#app .page'); if (host && CFG[r.tab]) host.insertAdjacentHTML('beforebegin', bannerHtml(r.tab));
   };

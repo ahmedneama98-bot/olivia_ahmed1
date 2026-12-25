@@ -22,3 +22,11 @@
 
 ## إخفاء في التصميم الجديد فقط
 الشريط الجانبي الكلاسيكي أصبح صفاً من الشرائح (الوصول إلى الصفحات الفرعية محفوظ)، ولوحة الدردشة الجانبية للخدمات الذكية مخفية. لا حذف لأي بيانات أو وظائف.
+
+## Final cleanup (new style only)
+- 03 Inventory: stock progress bar hidden.
+- 06 Patients: avatars in table hidden; no chronic-diseases column exists in the list (still in patient profile).
+- 09 Support: no live-chat card exists in the new style (defensively hidden).
+- 10 Employees: table avatars and duplicate classic stat cards in overview hidden.
+- 11 Audit log: no IP column exists in the table.
+Classic style, data and financial figures unchanged.
