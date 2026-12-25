@@ -92,7 +92,7 @@
     ['catalog', 'دليل الأدوية', 'pill', '#/catalog'], ['suppliers', 'الموردين', 'users', '#/suppliers'], ['purchases', 'المشتريات والدفعات', 'doc', '#/purchases'],
     ['cash', 'المبيعات', 'chart', '#/cash/sales'], ['patients', 'المراجعين', 'users', '#/patients'], ['reports', 'التقارير', 'report', '#/reports'],
     ['smart', 'الخدمات الذكية', 'ai', '#/smart'], ['help', 'الأنشطة والدعم', 'support', '#/help'], ['employees', 'الموظفين', 'users', '#/employees'],
-    ['log', 'سجل العمليات', 'clock', '#/log'], ['help', 'الإعدادات', 'gear', '#/help/system']
+    ['log', 'سجل العمليات', 'clock', '#/log'], ['help', 'الإعدادات', 'gear', '#/help/system'], ['phone', 'الهاتف', 'box', '#/phone']
   ];
 
   function view(st) {

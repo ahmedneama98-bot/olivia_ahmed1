@@ -1,5 +1,5 @@
-const CACHE = 'olivia-v19';
-const FILES = ['./', 'index.html', 'css/app.css', 'css/app2.css', 'css/polish.css', 'css/dash2.css', 'css/skin2.css', 'css/shell.css', 'js/core.js', 'js/p1.js', 'js/p2.js', 'js/p3.js', 'js/p4.js', 'js/p5.js', 'js/p6.js', 'js/catalog-seed.js', 'js/p7.js', 'js/p8.js', 'js/dash2.js', 'js/skin2.js', 'js/supa.js', 'js/icons.js', 'manifest.webmanifest', 'icon.svg'];
+const CACHE = 'olivia-v21';
+const FILES = ['./', 'index.html', 'css/app.css', 'css/app2.css', 'css/polish.css', 'css/dash2.css', 'css/skin2.css', 'css/shell.css', 'js/core.js', 'js/p1.js', 'js/p2.js', 'js/p3.js', 'js/p4.js', 'js/p5.js', 'js/p6.js', 'js/catalog-seed.js', 'js/p7.js', 'js/p8.js', 'js/dash2.js', 'js/skin2.js', 'js/supa.js', 'js/supa-sync.js', 'js/icons.js', 'js/phone.js', 'manifest.webmanifest', 'icon.svg'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)).then(() => self.skipWaiting())); });
 self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim())); });
 self.addEventListener('fetch', e => {

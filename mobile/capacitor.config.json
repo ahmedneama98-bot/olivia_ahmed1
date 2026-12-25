@@ -1,0 +1,7 @@
+{
+  "appId": "com.olivia.pharmacy.mobile",
+  "appName": "Olivia",
+  "webDir": "www",
+  "server": { "androidScheme": "https" },
+  "ios": { "contentInset": "always" }
+}
