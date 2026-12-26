@@ -22,7 +22,8 @@ const Auth = (() => {
     [/^(userAdd|userDel|userPw|userOff|userPerm|userRole)/, 'users.admin'],
     [/^posDisc/, 'sale.discount'],
     [/^saleReturn|^saleCancel|^invoiceCancel/, 'sale.cancel'],
-    [/^(export|exportCsv|exportXlsx|exportPdf|trPricing)/, 'cost.view']
+    [/^(export|exportCsv|exportXlsx|exportPdf|trPricing)/, 'cost.view'],
+    [/^(resetDb|restore|importJson)/, 'users.admin']
   ];
   const OPEN = /^(authLogin|authChange|authLogout|loginPick)$/;
   const COSTCOL = /^(التكلفة|سعر الشراء|الربح|تكلفة.*|هامش.*|ربح.*|البونص|الربح الصافي)$/;
@@ -66,8 +67,23 @@ const Auth = (() => {
   };
 
   /* ---- permissions ---- */
-  const cur = () => { const db = Store.db; return db && db.session && !db.session.locked ? db.users.find(x => x.id === db.session.userId) || null : null; };
-  const can = (key, u = cur()) => !!u && u.active !== false && ((ROLE_PERMS[u.role] || []).includes(key) || (u.perms || []).includes(key));
+  /* Service mode (Electron IPC, or HTTP via localStorage.olivia_api_url): the data service owns the DB and the real
+     permission checks; this renderer only holds a filtered snapshot. Without a service the legacy local mode is used. */
+  const NET = (() => {
+    if (window.OliviaIPC) return (m, t, p) => window.OliviaIPC.call(m, t, p);
+    let url = ''; try { url = localStorage.getItem('olivia_api_url') || ''; } catch (e) { }
+    if (url) return (m, t, p) => fetch(url.replace(/\/$/, '') + '/api/' + m, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token: t, payload: p }) }).then(r => r.json()).catch(() => ({ error: 'تعذّر الاتصال بخدمة OLIVIA' }));
+    return null;
+  })();
+  const apiMode = !!NET;
+  let token = null, booting = apiMode; try { token = sessionStorage.getItem('olivia_tok'); } catch (e) { }
+  const SKEL = () => ({ v: 1, users: [], session: { locked: true }, settings: {}, meds: [], sales: [], log: [], boxes: [], cashTx: [], purchases: [], suppliers: [], expenses: [], transfers: [], patients: [], employees: [], pharmacies: [], locations: [], pos: { no: 1, cart: [], mode: 'val', disc: 0, patient: '', fast: false } });
+  const cur = () => {
+    const db = Store.db; if (!(db && db.session && !db.session.locked)) return null;
+    const u = db.users.find(x => x.id === db.session.userId) || null;
+    return u && apiMode ? Object.assign({}, u, { mustChange: !!db.session.mustChange }) : u;
+  };
+  const can = (key, u = cur()) => !!u && u.active !== false && (apiMode ? ((Store.db.session.perms || []).includes(key)) : ((ROLE_PERMS[u.role] || []).includes(key) || (u.perms || []).includes(key)));
   function gate(act) {
     const db = Store.db; if (!db || !db.session) return '';
     const u = cur();
@@ -106,11 +122,51 @@ const Auth = (() => {
     db.users.forEach(u => { if (u.hash === undefined && u.pin) setPw(u, u.pin + '#' + newSalt(), true); });
   }
   const _Mig = Migrate; Migrate = function (db) { _Mig(db); migrate(db); };
-  const _load = Store.load; Store.load = function () {
+  const _load = Store.load, _save = Store.save;
+  Store.load = function () {
+    if (apiMode) { this.db = SKEL(); boot(); return; }
     _load.call(this); migrate(this.db);
     const s = this.db.session; let ok = false; try { ok = sessionStorage.getItem('olivia_auth') === s.userId && s.userId; } catch (e) { }
     s.locked = !ok; this.save();
   };
+
+  /* ---- service mode: bootstrap, snapshot adoption and debounced commits ---- */
+  const adopt = r => {
+    Store.db = r.snapshot;
+    if (!r.mustChange && can('users.admin')) { try { Migrate(Store.db); } catch (e) { } }
+  };
+  const drop = () => { token = null; try { sessionStorage.removeItem('olivia_tok'); } catch (e) { } Store.db = SKEL(); };
+  async function boot() {
+    try {
+      const st = await NET('status');
+      if (st.error) throw new Error(st.error);
+      if (!st.initialized) {
+        let legacy = null; try { legacy = JSON.parse(localStorage.getItem(Store.key)); } catch (e) { }
+        if (!legacy || legacy.v !== 1) legacy = seed();
+        const keep = Store.db; Store.db = legacy; try { Migrate(legacy); } finally { Store.db = keep; }
+        const r = await NET('import', null, legacy); if (r.error) throw new Error(r.error);
+        try { localStorage.removeItem(Store.key); localStorage.removeItem('olivia_backup_pre_auth'); } catch (e) { }
+      }
+      if (token) { const r = await NET('me', token); if (r.snapshot) adopt(r); else drop(); }
+    } catch (e) { drop(); UI && UI.toast && UI.toast(String(e.message || e), 'err'); }
+    booting = false; App.render();
+  }
+  let sending = false, dirty = false;
+  Store.save = function () {
+    if (!apiMode) return _save.call(this);
+    const s = this.db && this.db.session; if (!token || !s || s.locked || s.mustChange) return;
+    dirty = true; if (!sending) flush();
+  };
+  async function flush() {
+    sending = true;
+    while (dirty) {
+      dirty = false;
+      const r = await NET('commit', token, Store.db);
+      if (r.error) { if (/انتهت/.test(r.error)) { drop(); App.render(); break; } UI.toast(r.error, 'err'); }
+      else if (!r.ok) { dirty = false; Store.db = r.snapshot; UI.toast('رفضت الخدمة التغيير: ' + r.rejected.map(x => x.why).join('، '), 'err'); App.render(); }
+    }
+    sending = false;
+  }
 
   /* ---- screens ---- */
   const css = '<style>.au{min-height:100vh;display:flex;align-items:center;justify-content:center;background:linear-gradient(135deg,#eafaf3,#fff 60%,#fbf6e6);padding:16px}.au-c{width:min(400px,100%);background:#fff;border-radius:22px;box-shadow:0 12px 40px rgba(14,143,105,.18);padding:30px 26px;text-align:center}.au-c h3{margin:8px 0 14px;color:#0e8f69}.au-c .inp{width:100%;margin:6px 0;box-sizing:border-box}.au-c small{display:block;color:#7a8a85;margin-top:10px;line-height:1.8}</style>';
@@ -153,6 +209,7 @@ const Auth = (() => {
   /* ---- render gate + cost-column stripping ---- */
   const _r = App.render;
   App.render = function () {
+    if (booting) return shell('جارٍ التحميل…', '');
     const db = Store.db; if (db && db.session) {
       const u = cur(); if (!u) return Login.render();
       if (u.mustChange) return changeScreen(u);
@@ -214,6 +271,44 @@ const Auth = (() => {
       onSubmit: v => { if (u.role === 'manager' && v.role !== 'manager' && !U_OK(db, u.id)) { UI.toast('لا يمكن تغيير دور آخر مدير', 'err'); return false; } u.role = v.role; u.perms = GRANTABLE.filter(p => v[p] === '1'); Store.log('تعديل صلاحيات', u.name); Store.save(); App.render(); } });
   };
 
+  if (apiMode) {
+    const go = () => { location.hash = '#/' + Ext.visibleTabs()[0][0]; };
+    const call = async (m, p) => { const r = await NET(m, token, p); if (r.error) { UI.toast(r.error, 'err'); if (/انتهت/.test(r.error)) { drop(); } } else if (r.snapshot) Store.db = r.snapshot; App.render(); return r; };
+    Actions.authLogin = async () => {
+      const r = await NET('login', null, { username: ($('#auUser').value || '').trim(), password: $('#auPw').value || '' });
+      if (r.error) return UI.toast(r.error, 'err');
+      token = r.token; try { sessionStorage.setItem('olivia_tok', token); } catch (e) { }
+      adopt(r); if (!r.mustChange) go(); App.render();
+    };
+    Actions.authChange = async () => {
+      const o = $('#auOld').value, n = $('#auNew').value, n2 = $('#auNew2').value;
+      if (n !== n2) return UI.toast('تأكيد كلمة المرور غير مطابق', 'err');
+      const p = policy(n, cur()); if (p) return UI.toast(p, 'err');
+      const r = await NET('changePassword', token, { old: o, next: n });
+      if (r.error) return UI.toast(r.error, 'err');
+      adopt({ snapshot: r.snapshot, mustChange: false }); UI.toast('تم تغيير كلمة المرور'); go(); App.render();
+    };
+    const out = async () => { try { await NET('logout', token); } catch (e) { } drop(); App.render(); };
+    Actions.authLogout = out;
+    Actions.logout = () => UI.confirm('هل تريد تسجيل الخروج؟', out);
+    Actions.userSwitch = Actions.logout;
+    Actions.userAdd = () => UI.modal({
+      title: 'مستخدم جديد', body: UI.field('الاسم', 'name', { required: 1 }) + UI.field('اسم المستخدم (إنجليزي)', 'username', { required: 1 }) + UI.field('الدور', 'role', { options: Object.entries(ROLES).map(([k, r]) => [k, r.label]), value: 'employee' }) + UI.field('كلمة مرور مؤقتة (8+ أحرف وأرقام)', 'pw', { required: 1, value: tmpPw() }) + '<small style="color:var(--mu)">سيُطلب من المستخدم تغييرها عند أول دخول.</small>',
+      onSubmit: v => { const p = policy(v.pw, { username: v.username }); if (p) { UI.toast(p, 'err'); return false; } call('users.add', { name: v.name, username: v.username, role: v.role, pw: v.pw }).then(r => r.ok && UI.toast('تم إنشاء الحساب')); }
+    });
+    Actions.userPw = el => {
+      const u = Store.db.users.find(x => x.id === el.dataset.id); if (!u) return;
+      UI.modal({ title: 'إعادة تعيين كلمة مرور ' + esc(u.name), body: UI.field('كلمة مرور مؤقتة', 'pw', { required: 1, value: tmpPw() }), onSubmit: v => { const p = policy(v.pw, u); if (p) { UI.toast(p, 'err'); return false; } call('users.reset', { id: u.id, pw: v.pw }); } });
+    };
+    Actions.userOff = el => { call('users.toggle', { id: el.dataset.id }); };
+    Actions.userDel = el => { const u = Store.db.users.find(x => x.id === el.dataset.id); if (u) UI.confirm('حذف المستخدم ' + esc(u.name) + '؟', () => call('users.delete', { id: u.id })); };
+    Actions.userPerm = el => {
+      const u = Store.db.users.find(x => x.id === el.dataset.id); if (!u) return;
+      UI.modal({ title: 'صلاحيات ' + esc(u.name), body: UI.field('الدور', 'role', { options: Object.entries(ROLES).map(([k, r]) => [k, r.label]), value: u.role }) + GRANTABLE.map(p => UI.field(PERMS[p], p, { options: [['0', 'لا'], ['1', 'نعم']], value: (u.perms || []).includes(p) ? '1' : '0' })).join(''),
+        onSubmit: v => { call('users.perms', { id: u.id, role: v.role, perms: GRANTABLE.filter(p => v[p] === '1') }); } });
+    };
+  }
+
   wrapAll();
-  return { hashPw, check, setPw, can, gate, policy, PERMS, ROLE_PERMS, cur, wrapAll, migrate, usersPage };
+  return { hashPw, check, setPw, can, gate, policy, PERMS, ROLE_PERMS, cur, wrapAll, migrate, usersPage, apiMode };
 })();

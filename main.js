@@ -1,4 +1,4 @@
-const { app, BrowserWindow, Menu, shell } = require('electron');
+const { app, BrowserWindow, Menu, shell, ipcMain } = require('electron');
 const path = require('path');
 
 function createWindow() {
@@ -7,7 +7,7 @@ function createWindow() {
     title: 'Olivia - Integrated Pharmacy Management System',
     icon: path.join(__dirname, 'build', 'icon.png'),
     autoHideMenuBar: true,
-    webPreferences: { contextIsolation: true, nodeIntegration: false }
+    webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true, preload: path.join(__dirname, 'preload.js') }
   });
   Menu.setApplicationMenu(null);
   win.on('page-title-updated', e => e.preventDefault());
@@ -33,5 +33,16 @@ function setupUpdates() {
   } catch (e) {}
 }
 
-app.whenReady().then(() => { createWindow(); setupUpdates(); });
+// The data service owns the database (userData/olivia-data/olivia-vault.json); the renderer only holds a permission-filtered snapshot.
+let service = null;
+function startService() {
+  service = require('./service/olivia-service').create(path.join(app.getPath('userData'), 'olivia-data'));
+  ipcMain.handle('olivia:call', (e, method, token, payload) => service.handle(String(method), token, payload));
+  // Optional LAN/mobile transport: set OLIVIA_LAN=1 (or create an empty "enable-lan" file in userData). Off by default.
+  const fs = require('fs');
+  if (process.env.OLIVIA_LAN === '1' || fs.existsSync(path.join(app.getPath('userData'), 'enable-lan'))) {
+    require('./service/http').serve(service, { port: Number(process.env.OLIVIA_PORT) || 8787, host: process.env.OLIVIA_HOST || '0.0.0.0', origins: ['*'] }).catch(() => {});
+  }
+}
+app.whenReady().then(() => { startService(); createWindow(); setupUpdates(); });
 app.on('window-all-closed', () => app.quit());

@@ -22,6 +22,8 @@
     },
     "files": [
       "main.js",
+      "preload.js",
+      "service/**",
       "index.html",
       "css/**",
       "js/**",

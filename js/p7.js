@@ -265,14 +265,15 @@ function catImport(items) {
 /* ---------- purchases: receive stock by barcode ---------- */
 const Rcv = {
   d() { return App.draft.rcv = App.draft.rcv || { supplierId: '', no: '', date: dstr(), paid: '', lines: [], cur: '' }; },
-  sync() { const d = Rcv.d(), g = n => { const e = document.querySelector('#rcv-head [name=' + n + ']'); return e ? e.value : undefined; }; ['supplierId', 'no', 'date', 'paid'].forEach(k => { const v = g(k); if (v !== undefined) d[k] = v; }); },
+  sync() { const d = Rcv.d(), g = n => { const e = document.querySelector('#rcv-head [name=' + n + ']'); return e ? e.value : undefined; }; ['supplierId', 'no', 'date', 'paid', 'payType'].forEach(k => { const v = g(k); if (v !== undefined) d[k] = v; }); },
   setCur(c) { Rcv.sync(); Rcv.d().cur = c.id; App.render(); setTimeout(() => { const q = document.querySelector('#rcv-item [name=qty]'); if (q) q.focus(); }, 50); },
   apply(l, p) {
     const db = Store.db, c = Cat.get(l.catId); let m = Cat.medFor(c);
     if (!m) { m = { id: 'm' + uid(), wasted: false, name: c.brand + (c.strength ? ' ' + c.strength : ''), barcode: c.barcode || '', catalogId: c.id, type: FORM_TYPE[c.form] || 'حبوب', color: '#10b981', ingredient: c.ingredient || '', qty: 0, min: db.settings.minQty, price: 0, cost: 0, expiry: l.expiry || dstr(730), expiryUnknown: !l.expiry, location: db.locations[0], supplier: p.supplierId }; db.meds.unshift(m); }
-    m.catalogId = c.id; const had = m.qty; m.qty += l.qty; m.cost = l.cost; if (l.price > 0) m.price = l.price; m.supplier = p.supplierId;
+    const k = Calc.line(l), eff = k.effCost;
+    m.catalogId = c.id; const had = m.qty; m.qty += k.received; m.cost = eff; if (l.price > 0) m.price = l.price; m.supplier = p.supplierId;
     if (l.expiry) { m.expiry = had > 0 && m.expiry && m.expiry < l.expiry && !m.expiryUnknown ? m.expiry : l.expiry; m.expiryUnknown = false; }
-    if (l.lot) m.lot = l.lot; (m.batches = m.batches || []).push({ lot: l.lot || '', expiry: l.expiry || '', qty: l.qty, cost: l.cost, date: p.date, purchaseId: p.id });
+    if (l.lot) m.lot = l.lot; (m.batches = m.batches || []).push({ lot: l.lot || '', expiry: l.expiry || '', qty: k.received, cost: eff, bonusQty: k.bonusQty, supplierId: p.supplierId, date: p.date, purchaseId: p.id });
   }
 };
 Actions.rcvScan = el => {
@@ -290,8 +291,9 @@ Actions.rcvAdd = () => {
   if (!Perm.edit()) return Perm.denied('استلام بضاعة'); const d = Rcv.d(), c = Cat.get(d.cur), g = n => document.querySelector('#rcv-item [name=' + n + ']').value;
   const qty = Math.floor(Number(g('qty'))), cost = Number(g('cost')), price = Number(g('price'));
   if (!(qty > 0)) return UI.toast('أدخل كمية صحيحة', 'err'); if (!(cost >= 0) || g('cost') === '') return UI.toast('أدخل سعر الشراء', 'err'); if (g('price') !== '' && !(price >= 0)) return UI.toast('سعر البيع غير صحيح', 'err');
-  const l = { catId: c.id, qty, cost, price: g('price') === '' ? 0 : price, expiry: g('expiry'), lot: g('lot').trim() }; Rcv.sync();
-  const ex = d.lines.find(x => x.catId === l.catId && x.lot === l.lot && x.expiry === l.expiry && x.cost === l.cost && x.price === l.price); if (ex) ex.qty += qty; else d.lines.push(l); d.cur = ''; App.render(); setTimeout(() => { const s = document.getElementById('scan'); if (s) s.focus(); }, 50);
+  const bq = Math.max(0, Math.floor(Number(g('bonusQty')) || 0)), bp = Math.max(0, Number(g('bonusPct')) || 0);
+  const l = { catId: c.id, qty, cost, bonusQty: bq, bonusPct: bp, price: g('price') === '' ? 0 : price, expiry: g('expiry'), lot: g('lot').trim() }; Rcv.sync();
+  const ex = d.lines.find(x => x.catId === l.catId && x.lot === l.lot && x.expiry === l.expiry && x.cost === l.cost && x.price === l.price && (x.bonusQty || 0) === bq && (x.bonusPct || 0) === bp); if (ex) ex.qty += qty; else d.lines.push(l); d.cur = ''; App.render(); setTimeout(() => { const s = document.getElementById('scan'); if (s) s.focus(); }, 50);
 };
 Actions.rcvDel = el => { Rcv.sync(); Rcv.d().lines.splice(Number(el.dataset.i), 1); App.render(); };
 Actions.rcvCancel = () => { Rcv.sync(); Rcv.d().cur = ''; App.render(); };
@@ -299,25 +301,25 @@ Actions.rcvClear = () => { App.draft.rcv = null; App.render(); };
 Actions.rcvSave = () => {
   if (!Perm.edit()) return Perm.denied('استلام بضاعة'); Rcv.sync(); const d = Rcv.d(), db = Store.db;
   if (!d.lines.length) return UI.toast('أضف أصنافاً للفاتورة', 'err'); if (!d.no.trim()) return UI.toast('رقم الفاتورة مطلوب', 'err'); if (!d.supplierId) return UI.toast('اختر المورد', 'err');
-  const total = d.lines.reduce((a, l) => a + l.qty * l.cost, 0), paid = d.paid === '' ? total : Math.min(Math.max(Number(d.paid) || 0, 0), total);
-  const p = { id: 'p' + uid(), no: d.no.trim(), supplierId: d.supplierId, employee: Ext.userName(), total, paid, date: d.date, items: d.lines.map(l => { const c = Cat.get(l.catId); return { ...l, name: c.brand + (c.strength ? ' ' + c.strength : ''), barcode: c.barcode }; }) };
+  const total = Calc.r2(d.lines.reduce((a, l) => a + Calc.line(l).total, 0)), pt = d.payType || (d.paid !== '' && d.paid !== undefined ? 'partial' : 'cash'), pay = Calc.payment(total, pt, d.paid), paid = pay.paid;
+  const p = { id: 'p' + uid(), no: d.no.trim(), supplierId: d.supplierId, employee: Ext.userName(), total, paid, payType: pay.payType, remaining: pay.remaining, date: d.date, items: d.lines.map(l => { const c = Cat.get(l.catId), k = Calc.line(l); return { ...l, bonusQty: k.bonusQty, received: k.received, effCost: k.effCost, total: k.total, name: c.brand + (c.strength ? ' ' + c.strength : ''), barcode: c.barcode }; }) };
   db.purchases.unshift(p); d.lines.forEach(l => Rcv.apply(l, p)); Repo.audit('فاتورة شراء (استلام مخزون)', `${p.no} · ${p.items.length} صنف · ${fmt(total)} د.ع`); App.draft.rcv = null; Store.save(); UI.toast('تم حفظ الفاتورة وإضافة الكميات للمخزون'); location.hash = '#/purchases'; App.render();
 };
 const _purMain = Pages.purchases.main, _purMounted = Pages.purchases.mounted;
 Pages.purchases.main = function (sub, arg, st) {
   if (sub !== 'receive') return _purMain.call(this, sub, arg, st);
-  const d = Rcv.d(), db = Store.db, c = d.cur && Cat.get(d.cur), m = c && Cat.medFor(c), total = d.lines.reduce((a, l) => a + l.qty * l.cost, 0);
+  const d = Rcv.d(), db = Store.db, c = d.cur && Cat.get(d.cur), m = c && Cat.medFor(c),   total = d.lines.reduce((a, l) => a + Calc.line(l).total, 0);
   return `<div class="page-head"><div><h2>استلام بضاعة بالباركود</h2><small>امسح باركود العبوة بقارئ USB — يُضاف الدواء إلى المخزون الفعلي وإلى فاتورة الشراء</small></div></div>
   <div class="card" style="margin-bottom:12px"><div class="bc"><span>▦</span><input id="scan" data-enter="rcvScan" placeholder="امسح الباركود أو اكتب اسم الدواء ثم Enter..." autocomplete="off"></div></div>
-  ${c ? `<div class="card" id="rcv-item" style="margin-bottom:12px">${catCard(c)}<div class="frow3" style="margin-top:10px">${UI.field('الكمية', 'qty', { type: 'number', min: 1, value: 1 })}${UI.field('سعر الشراء', 'cost', { type: 'number', min: 0, value: m ? m.cost : '' })}${UI.field('سعر البيع', 'price', { type: 'number', min: 0, value: m ? m.price : '' })}</div><div class="frow">${UI.field('تاريخ الانتهاء (إن وُجد)', 'expiry', { type: 'date' })}${UI.field('رقم التشغيلة (إن وُجد)', 'lot')}</div><div class="toolbar"><button class="btn primary" data-act="rcvAdd">＋ إضافة للفاتورة</button><button class="btn" data-act="rcvCancel">إلغاء</button></div></div>` : ''}
+  ${c ? `<div class="card" id="rcv-item" style="margin-bottom:12px">${catCard(c)}<div class="frow3" style="margin-top:10px">${UI.field('الكمية', 'qty', { type: 'number', min: 1, value: 1 })}${UI.field('سعر الشراء', 'cost', { type: 'number', min: 0, value: m ? m.cost : '' })}${UI.field('سعر البيع', 'price', { type: 'number', min: 0, value: m ? m.price : '' })}</div><div class="frow">${UI.field('تاريخ الانتهاء (إن وُجد)', 'expiry', { type: 'date' })}${UI.field('رقم التشغيلة (إن وُجد)', 'lot')}</div><div class="frow">${UI.field('بونص (قطع مجانية)', 'bonusQty', { type: 'number', min: 0, value: 0 })}${UI.field('بونص (% من الكمية)', 'bonusPct', { type: 'number', min: 0, value: 0 })}</div><div class="note">تكلفة الوحدة الفعلية = إجمالي التكلفة ÷ (الكمية + قطع البونص) — الكمية المجانية تُضاف للمخزون.</div><div class="toolbar"><button class="btn primary" data-act="rcvAdd">＋ إضافة للفاتورة</button><button class="btn" data-act="rcvCancel">إلغاء</button></div></div>` : ''}
   <div class="card" id="rcv-head"><div class="frow3">${UI.field('المورد', 'supplierId', { options: db.suppliers.map(s => [s.id, s.name]), value: d.supplierId || (db.suppliers[0] || {}).id || '' })}${UI.field('رقم الفاتورة', 'no', { value: d.no, required: 1 })}${UI.field('التاريخ', 'date', { type: 'date', value: d.date })}</div>
-  ${UI.table(['الدواء', 'الباركود', 'الكمية', 'سعر الشراء', 'سعر البيع', 'الانتهاء', 'التشغيلة', 'الإجمالي', ''], d.lines.map((l, i) => { const x = Cat.get(l.catId); return [`<b>${esc(x.brand)} ${esc(x.strength)}</b>`, esc(x.barcode || '—'), l.qty, fmt(l.cost), l.price ? fmt(l.price) : '—', l.expiry || '—', esc(l.lot || '—'), fmt(l.qty * l.cost), `<button class="ibtn red" data-act="rcvDel" data-i="${i}">${PI.trash}</button>`]; }), 'لم تُضف أصناف بعد')}
-  <div class="toolbar" style="margin-top:10px"><b>الإجمالي: ${fmt(total)} د.ع</b>${UI.field('المبلغ المسدد (فارغ = كامل)', 'paid', { type: 'number', min: 0, value: d.paid })}<button class="btn primary" data-act="rcvSave">💾 حفظ الفاتورة وإدخال المخزون</button><button class="btn" data-act="rcvClear">تفريغ</button></div></div>`;
+  ${UI.table(['الدواء', 'الباركود', 'الكمية', 'بونص', 'سعر الشراء', 'التكلفة الفعلية', 'سعر البيع', 'الانتهاء', 'التشغيلة', 'الإجمالي', ''], d.lines.map((l, i) => { const x = Cat.get(l.catId), k = Calc.line(l); return [`<b>${esc(x.brand)} ${esc(x.strength)}</b>`, esc(x.barcode || '—'), l.qty, k.bonusQty || '—', fmt(l.cost), fmt(k.effCost), l.price ? fmt(l.price) : '—', l.expiry || '—', esc(l.lot || '—'), fmt(k.total), `<button class="ibtn red" data-act="rcvDel" data-i="${i}">${PI.trash}</button>`]; }), 'لم تُضف أصناف بعد')}
+    <div class="toolbar" style="margin-top:10px"><b>الإجمالي: ${fmt(total)} د.ع</b>${UI.field('طريقة الدفع', 'payType', { options: [['cash', 'نقداً (مسدد بالكامل)'], ['credit', 'آجل'], ['partial', 'جزئي']], value: d.payType || 'cash' })}${UI.field('المبلغ المسدد (للجزئي)', 'paid', { type: 'number', min: 0, value: d.paid })}<button class="btn primary" data-act="rcvSave">💾 حفظ الفاتورة وإدخال المخزون</button><button class="btn" data-act="rcvClear">تفريغ</button></div></div>`;
 };
 Pages.purchases.mounted = function (sub, arg, st) { if (_purMounted) _purMounted.call(this, sub, arg, st); if (sub === 'receive' && !document.querySelector('.modal-bg')) { const s = document.getElementById('scan'); if (s && !Rcv.d().cur) s.focus(); } };
 sideLink('purchases', [['receive', 'استلام بضاعة (باركود)', '▦']]);
 const _purDel = Actions.purDel;
 Actions.purDel = el => {
   const p = Store.db.purchases.find(x => x.id === el.dataset.id); if (!p || !p.items) return _purDel(el);
-  UI.confirm(`حذف الفاتورة ${esc(p.no)}؟ سيتم خصم الكميات المستلمة بها من المخزون.`, () => { p.items.forEach(l => { const c = Cat.get(l.catId), m = c && Cat.medFor(c); if (m) { m.qty = Math.max(0, m.qty - l.qty); m.batches = (m.batches || []).filter(b => b.purchaseId !== p.id); } }); Store.db.purchases = Store.db.purchases.filter(x => x.id !== p.id); Repo.audit('حذف فاتورة شراء', p.no); App.render(); }, 'حذف');
+  UI.confirm(`حذف الفاتورة ${esc(p.no)}؟ سيتم خصم الكميات المستلمة بها من المخزون.`, () => { p.items.forEach(l => { const c = Cat.get(l.catId), m = c && Cat.medFor(c); if (m) { m.qty = Math.max(0, m.qty - (l.received || l.qty)); m.batches = (m.batches || []).filter(b => b.purchaseId !== p.id); } }); Store.db.purchases = Store.db.purchases.filter(x => x.id !== p.id); Repo.audit('حذف فاتورة شراء', p.no); App.render(); }, 'حذف');
 };

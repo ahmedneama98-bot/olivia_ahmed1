@@ -58,3 +58,23 @@ Open note: the term «فاقدي» in the suppliers section was **not** interpre
 - Per-user extra permissions; users page at `#/employees/users` (last manager protected).
 - 5 failed logins lock the account for 60 s; unauthorized actions are blocked, toasted and logged as «مرفوض».
 - Not covered yet: mobile login, server-side enforcement.
+
+---
+
+## Update: option A (service layer) + Phase 2
+
+### Service architecture (Phase 1 migrated)
+- `service/olivia-service.js` owns the database (`userData/olivia-data/olivia-vault.json`, atomic writes + `.bak`) in the Electron main process. The renderer never holds hashes, and receives a **snapshot filtered per user** (no cost/bonus/supplier/finance data without `cost.view` / `finance.view`).
+- Every write goes through `commit()`, which validates the whole change set atomically (rejected = nothing applied + audited). Sessions are token based (8 h idle), scrypt passwords, lockout after 5 failures.
+- Transports: Electron IPC (`preload.js` -> `olivia:call`) and an optional HTTP/LAN transport (`service/http.js`, port 8787) enabled with `OLIVIA_LAN=1` or an `enable-lan` file in userData. Mobile can later call `POST /api/<method>` with `{token,payload}` using the same methods. Off by default.
+- In a plain browser (no Electron/service) the app keeps the previous client-side mode, so offline local sales are never blocked.
+- First launch in service mode migrates the browser's localStorage DB into the vault once (a `legacy-import-backup.json` is kept) and then removes the localStorage copy.
+
+### Phase 2 (sales / purchases / bonus)
+- `js/calc.js` is shared by the UI and the service: effective unit cost = total cost / (qty + bonus pieces); bonus = free pieces and/or percentage of qty. Example 100 x 5,000 + 10% = 500,000 / 110 = 4,545.45.
+- Receive page (`#/purchases/receive`): bonus pieces, bonus %, effective cost column, payment type cash / credit / partial. Free pieces are added to stock and the batch records qty received, effective cost and bonus.
+- The service recomputes bonus, received qty, effective cost, total, paid and remaining for every new purchase (client values are ignored). Credit sales are forced unpaid with `remaining`; the cashier and COGS are stamped by the server.
+- Not in this phase: dedicated purchase-return flow, price-history/comparison (Phase 6), stock-qty approval (Phase 4).
+
+### Tests
+`apitest.js` (service over HTTP, 30 checks incl. tamper attempts) ALL PASS; `phase2.js` (11 server checks) ALL PASS; `rcvui.js` (UI receive flow) ALL PASS; legacy `authtest2.js` ALL PASS; 21 desktop routes 0 JS errors.
