@@ -28,11 +28,15 @@
       "icon.svg",
       "manifest.webmanifest",
       "sw.js",
-      "build/icon.png"
+      "build/icon.png",
+      "build/icon.ico",
+      "icon-192.png",
+      "icon-512.png",
+      "favicon.png"
     ],
     "win": {
       "target": "nsis",
-      "icon": "build/icon.png"
+      "icon": "build/icon.ico"
     },
     "nsis": {
       "oneClick": false,
@@ -42,6 +46,9 @@
       "deleteAppDataOnUninstall": false,
       "perMachine": false,
       "shortcutName": "Olivia",
+      "installerIcon": "build/icon.ico",
+      "uninstallerIcon": "build/icon.ico",
+      "installerHeaderIcon": "build/icon.ico",
       "artifactName": "Olivia-Setup-${version}.exe"
     }
   },
