@@ -96,7 +96,7 @@ const Cat = {
       if (!(r[7] > 0)) return; const c = Cat.seedId.get('s' + (i + 1)); if (!c) return;
       const ex = db.meds.find(m => m.barcode && m.barcode === c.barcode); if (ex) { Cat.own(c); ex.catalogId = c.id; return; }
       Cat.own(c); const mm = /^(\d{1,2})\/(\d{4})$/.exec(r[8] || ''), exp = mm ? mm[2] + '-' + mm[1].padStart(2, '0') + '-' + String(new Date(+mm[2], +mm[1], 0).getDate()).padStart(2, '0') : '';
-      db.meds.push({ id: 'm' + uid(), wasted: false, name: c.brand + (c.strength ? ' ' + c.strength : ''), barcode: c.barcode, catalogId: c.id, type: FORM_TYPE[c.form] || 'حبوب', color: '#10b981', ingredient: c.ingredient, qty: r[7], min: db.settings.minQty || 10, price: r[6] || 0, cost: r[5] || 0, expiry: exp || dstr(730), expiryUnknown: !exp, location: db.locations[0], supplier: '' });
+      db.meds.push({ id: 'm' + uid(), wasted: false, name: c.brand + (c.strength ? ' ' + c.strength : ''), barcode: c.barcode, catalogId: c.id, type: FORM_TYPE[c.form] || 'حبوب', color: '#10b981', ingredient: c.ingredient, qty: r[7], min: db.settings.minQty || 10, price: r[6] || 0, cost: r[5] || 0, expiry: exp || dstr(730), expiryUnknown: !exp, location: db.locations[0] || '', supplier: '', batches: [{ lot: '', expiry: exp || '', qty: r[7], cost: r[5] || 0, date: dstr(), purchaseId: 'pdf' }] });
     });
   },
   search(q) {

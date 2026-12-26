@@ -13,3 +13,7 @@ Backups:
 - The old catalog is also in git history.
 
 After a reset the first sale asks to open a shift (normal first-run flow); the mobile sale screen needs that shift to be open on the desktop first.
+
+## Schema 8: drug list restored
+
+js/catalog-seed.js holds the PDF list again (21,666 entries: 21,340 + 326 barcode-only items named `صنف بدون اسم (barcode)`). js/reset.js re-imports it once (`settings.pdfReloaded`): all entries go to the drug directory, and the 54 with stock become inventory items with one batch each (no purchase or cash entry). Existing items are matched by barcode and never duplicated; sales, suppliers and cash boxes stay empty.
