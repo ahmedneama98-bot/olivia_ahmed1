@@ -1,0 +1,9 @@
+﻿{
+  "version": "2.0.0",
+  "tasks": [
+    { "label": "Olivia: run (Electron)", "type": "npm", "script": "start", "problemMatcher": [] },
+    { "label": "Olivia: build installer", "type": "npm", "script": "dist", "group": { "kind": "build", "isDefault": true }, "problemMatcher": [] },
+    { "label": "Olivia: install deps", "type": "shell", "command": "npm install", "problemMatcher": [] },
+    { "label": "Olivia: web server :8000", "type": "shell", "command": "npx http-server -p 8000 -c-1 .", "isBackground": true, "problemMatcher": [] }
+  ]
+}

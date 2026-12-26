@@ -19,5 +19,19 @@ function createWindow() {
   win.once('ready-to-show', () => win.maximize());
 }
 
-app.whenReady().then(createWindow);
+// Optional auto-update (off by default): enable with env OLIVIA_UPDATES=1 or an empty file "enable-updates" in the userData folder.
+function setupUpdates() {
+  try {
+    const fs = require('fs');
+    const on = process.env.OLIVIA_UPDATES === '1' || fs.existsSync(path.join(app.getPath('userData'), 'enable-updates'));
+    if (!on || !app.isPackaged) return;
+    const { autoUpdater } = require('electron-updater');
+    autoUpdater.autoDownload = true;
+    autoUpdater.autoInstallOnAppQuit = true;
+    autoUpdater.on('error', () => {});
+    autoUpdater.checkForUpdates().catch(() => {});
+  } catch (e) {}
+}
+
+app.whenReady().then(() => { createWindow(); setupUpdates(); });
 app.on('window-all-closed', () => app.quit());
