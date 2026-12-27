@@ -14,7 +14,7 @@ function serve(service, { port = 8787, host = '127.0.0.1', origins = [] } = {}) 
     let body = ''; req.on('data', d => { body += d; if (body.length > 64e6) req.destroy(); });
     req.on('end', () => {
       let j = {}; try { j = JSON.parse(body || '{}'); } catch (e) { res.writeHead(400, h); return res.end('{"error":"bad json"}'); }
-      res.writeHead(200, h); res.end(JSON.stringify(service.handle(m[1], j.token, j.payload)));
+      Promise.resolve(service.handle(m[1], j.token, j.payload)).then(r => { res.writeHead(200, h); res.end(JSON.stringify(r)); });
     });
   });
   return new Promise(r => srv.listen(port, host, () => r(srv)));

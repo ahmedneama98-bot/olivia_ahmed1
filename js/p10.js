@@ -38,7 +38,7 @@
 
   function batchesPage(head) {
     const db = Store.db, rep = Stock.expiryReport(db), resc = Stock.rescue(db), lv = rep.levels, money = cv();
-    const cards = `<div class="stats">${UI.stat('منتهية', rep.count.expired, 'c-r')}${lv.map(x => UI.stat('خلال ' + x + ' يوم', rep.count['d' + x], 'c-o')).join('')}</div>`;
+    const cards = `<div class="stats">${UI.stat('•', 'c-r', 'منتهية', rep.count.expired)}${lv.map(x => UI.stat('•', 'c-o', 'خلال ' + x + ' يوم', rep.count['d' + x])).join('')}</div>`;
     const cols = ['الدواء', 'الدفعة', 'الانتهاء', 'المتبقي', 'المورد'].concat(money ? ['التكلفة', 'بونص'] : []).concat(['الحالة']);
     const rows = rep.rows.slice(0, 400).map(r => [`<b>${esc(r.name)}</b>`, esc(r.lot || '—'), esc(r.expiry || '—'), r.left, esc(sname(r.supplierId)) || '—'].concat(money ? [fmt(r.cost || 0), r.bonusQty || 0] : []).concat([lvBadge(r, lv)]));
     const val = rs => money ? ' — القيمة: <b>' + fmt(rs.reduce((a, r) => a + r.left * (r.cost || 0), 0)) + ' د.ع</b>' : '';
@@ -65,7 +65,7 @@
     const db = Store.db, list = db.stocktakes || [], canC = can('stock.count'), canA = can('stock.approve'), money = cv();
     if (!canC && !canA) return head + '<div class="card"><p>ليست لديك صلاحية الجرد.</p></div>';
     const open = list.find(x => x.id === cur);
-    const apv = (db.approvals || []).filter(a => a.status === 'pending');
+    const apv = (db.approvals || []).filter(a => a.status === 'pending' && a.type !== 'op');
     let h = head;
     if (apv.length) h += `<div class="card"><h4>⏳ طلبات تعديل مخزون بانتظار الاعتماد (${apv.length})</h4>${UI.table(['الدواء', 'التغيير', 'النوع', 'السبب', 'بواسطة', 'التاريخ'].concat(canA ? [''] : []), apv.map(a => [esc(a.name), a.delta, a.kind === 'dispose' ? 'إتلاف' : 'تعديل', esc(a.reason), esc(a.by), esc(a.date)].concat(canA ? [`<button class="btn sm green" data-act="apvDecide" data-id="${a.id}" data-ok="1">اعتماد</button> <button class="btn sm red" data-act="apvDecide" data-id="${a.id}" data-ok="0">رفض</button>`] : [])))}</div>`;
     if (open) {
@@ -74,7 +74,7 @@
       if (editable && open.type === 'barcode') h += `<div class="toolbar"><input class="inp" id="stkBc" placeholder="امسح الباركود"><input class="inp" id="stkBcQ" type="number" min="0" placeholder="الكمية الفعلية" style="width:130px"><button class="btn green" data-act="stkScan" data-id="${open.id}">إضافة</button></div>`;
       const cols = ['الدواء', 'الباركود', 'النظام', 'الفعلي', 'الفرق'].concat(money ? ['قيمة الفرق'] : []).concat(editable ? [''] : []);
       h += UI.table(cols, (open.lines || []).slice(0, 500).map(l => { const d = l.counted === null || l.counted === undefined ? null : l.counted - l.system; return [`<b>${esc(l.name)}</b>`, esc(l.barcode || ''), l.system, editable ? `<input class="inp" type="number" min="0" style="width:90px" data-stk="${l.medId}" value="${l.counted ?? ''}">` : (l.counted ?? '—'), d === null ? '—' : `<span class="${d < 0 ? 't-r' : d > 0 ? 't-g' : ''}">${d}</span>`].concat(money ? [d === null ? '—' : fmt(d * (l.unitCost || 0))] : []).concat(editable ? [`<button class="btn sm" data-act="stkCount" data-id="${open.id}" data-med="${l.medId}">حفظ</button>`] : []); }));
-      h += `<div class="stats" style="margin-top:10px">${UI.stat('مطابق', sm.matched, 'c-g')}${UI.stat('غير معدود', sm.uncounted, 'c-o')}${UI.stat('نقص (قطع)', sm.shortageQty, 'c-r')}${UI.stat('زيادة (قطع)', sm.surplusQty, 'c-b')}${money && sm.netValue !== undefined ? UI.stat('صافي القيمة', fmt(sm.netValue), 'c-p') : ''}</div>`;
+      h += `<div class="stats" style="margin-top:10px">${UI.stat('•', 'c-g', 'مطابق', sm.matched)}${UI.stat('•', 'c-o', 'غير معدود', sm.uncounted)}${UI.stat('•', 'c-r', 'نقص (قطع)', sm.shortageQty)}${UI.stat('•', 'c-b', 'زيادة (قطع)', sm.surplusQty)}${money && sm.netValue !== undefined ? UI.stat('•', 'c-p', 'صافي القيمة', fmt(sm.netValue)) : ''}</div>`;
       if (editable) h += `<button class="btn green" data-act="stkSubmit" data-id="${open.id}">📨 إرسال للاعتماد</button>`;
       if (open.status === 'pending' && canA) h += `<button class="btn green" data-act="stkDecide" data-id="${open.id}" data-ok="1">✅ اعتماد وتطبيق التسوية</button> <button class="btn red" data-act="stkDecide" data-id="${open.id}" data-ok="0">رفض</button>`;
       if (open.status === 'pending' && !canA) h += '<p class="muted">بانتظار اعتماد المدير — لن يتغير المخزون قبل الاعتماد.</p>';

@@ -12,11 +12,13 @@ const Auth = (() => {
     'users.admin': 'إدارة المستخدمين والصلاحيات',
     'supplier.settle': 'تسديد مستحقات الموردين',
     'stock.count': 'إجراء الجرد وطلب تعديل المخزون',
-    'stock.approve': 'اعتماد الجرد وتعديلات المخزون'
+    'stock.approve': 'اعتماد الجرد وتعديلات المخزون',
+    'finance.manage': 'إدارة المالية والصندوق والحسابات',
+    'ops.approve': 'اعتماد الخصومات وإلغاء الفواتير وتغيير الأسعار'
   };
   const ROLE_PERMS = {
     manager: Object.keys(PERMS),
-    accountant: ['cost.view', 'finance.view'],
+    accountant: ['cost.view', 'finance.view', 'finance.manage'],
     pharmacist: ['sale.discount', 'sale.cancel', 'stock.count'],
     cashier: [], employee: []
   };
@@ -27,6 +29,9 @@ const Auth = (() => {
     [/^(supPay|supSettle|purPay)/, 'supplier.settle'],
     [/^(stkStart|stkCount|stkSubmit)/, 'stock.count'],
     [/^(stkDecide|apvDecide)/, 'stock.approve'],
+    [/^(erpFin|erpAcct|erpShift|erpRate)/, 'finance.manage'],
+    [/^erpOpDecide/, 'ops.approve'],
+    [/^erpWa/, 'users.admin'],
     [/^saleReturn|^saleCancel|^invoiceCancel/, 'sale.cancel'],
     [/^(export|exportCsv|exportXlsx|exportPdf|trPricing)/, 'cost.view'],
     [/^(resetDb|restore|importJson)/, 'users.admin']

@@ -6,15 +6,17 @@ const path = require('path');
 const crypto = require('crypto');
 const Calc = require('../js/calc.js');
 const Stock = require('../js/stock.js');
+const Erp = require('../js/erp.js');
 
-const PERMS = ['cost.view', 'finance.view', 'sale.discount', 'sale.cancel', 'users.admin', 'inventory.edit', 'supplier.settle', 'stock.count', 'stock.approve'];
+const PERMS = ['cost.view', 'finance.view', 'sale.discount', 'sale.cancel', 'users.admin', 'inventory.edit', 'supplier.settle', 'stock.count', 'stock.approve', 'finance.manage', 'ops.approve'];
 const ROLE_PERMS = {
   manager: PERMS.slice(),
-  accountant: ['cost.view', 'finance.view'],
+  accountant: ['cost.view', 'finance.view', 'finance.manage'],
   pharmacist: ['sale.discount', 'sale.cancel', 'inventory.edit', 'stock.count'],
   cashier: [], employee: []
 };
 const GRANTABLE = ['sale.discount', 'sale.cancel'];
+const SERVER_OWNED = ['users', 'session', 'authState', 'supPayments', 'stocktakes', 'approvals', 'stockMoves', 'accounts', 'finTx', 'shifts', 'supRatings', 'auditTrail'];
 const HIDDEN_COST = ['cost', 'buyPrice', 'bonus', 'bonusQty', 'bonusPct', 'unitCost'];
 const IDLE_MS = 8 * 3600 * 1000;
 const clone = o => JSON.parse(JSON.stringify(o));
@@ -47,7 +49,7 @@ function policy(pw, u) {
 }
 const permsOf = u => !u || u.active === false ? [] : [...new Set([...(ROLE_PERMS[u.role] || []), ...(u.perms || []).filter(p => GRANTABLE.includes(p))])];
 
-function create(dir) {
+function create(dir, opts) {
   fs.mkdirSync(dir, { recursive: true });
   const file = path.join(dir, 'olivia-vault.json');
   const sessions = new Map();
@@ -96,6 +98,7 @@ function create(dir) {
     if (!has('cost.view')) (s.stocktakes || []).forEach(st => { (st.lines || []).forEach(l => { delete l.unitCost; }); if (st.summary) { delete st.summary.shortageValue; delete st.summary.surplusValue; delete st.summary.netValue; } });
     if (!has('finance.view')) {
       ['purchases', 'suppliers', 'expenses', 'transfers', 'cashTx', 'employees', 'log', 'supPayments'].forEach(k => { if (k in s) s[k] = []; });
+      ['accounts', 'finTx', 'shifts', 'supRatings', 'auditTrail'].forEach(k => { if (k in s) s[k] = Array.isArray(s[k]) ? [] : {}; });
       (s.boxes || []).forEach(b => { b.balance = 0; });
       (s.meds || []).forEach(m => { delete m.supplier; });
     }
@@ -108,6 +111,13 @@ function create(dir) {
     const rej = [];
     const out = clone(db);
     const bad = (what, why) => rej.push({ what, why });
+    const nowD = new Date(), ctxE = { uid: () => crypto.randomBytes(6).toString('hex'), date: nowD.toISOString().slice(0, 10), time: nowD.toTimeString().slice(0, 8) }, reqs = [], used = [];
+    /* approval workflow: approvers pass; everyone else needs a single-use grant from an approver, otherwise a request is queued */
+    const needOp = (opType, ref, label, amount, reason) => {
+      if (has('ops.approve')) return true;
+      const g = Erp.grantFor(db, opType, who, ref, amount); if (g) { used.push(g.id); return true; }
+      reqs.push({ opType, ref, label, amount, reason, by: who }); return false;
+    };
     const money = n => Number.isFinite(Number(n)) ? Number(n) : 0, num2 = n => Math.round(money(n) * 100);
 
     /* meds */
@@ -128,6 +138,11 @@ function create(dir) {
         const keep = [...(has('cost.view') ? [] : HIDDEN_COST), ...(has('finance.view') ? [] : ['supplier'])];
         keep.forEach(k => { if (k in sm) n[k] = sm[k]; else delete n[k]; });
         if (!has('cost.view')) (n.batches || []).forEach((b, i) => { const sb = (sm.batches || [])[i] || {}; HIDDEN_COST.forEach(k => { if (k in sb) b[k] = sb[k]; else delete b[k]; }); });
+        if (money(n.price) !== money(sm.price)) {
+          const ch = money(sm.price) > 0 ? Math.abs(money(n.price) - money(sm.price)) / money(sm.price) * 100 : 100, plim = money((out.settings || {}).priceChangeLimitPct) || 20;
+          if (ch > plim + 0.001 && !needOp('price', sm.id + ':' + money(n.price), 'تعديل سعر ' + sm.name + ': ' + sm.price + ' ← ' + n.price, money(n.price), 'price')) { bad('meds', 'تغيير السعر يتجاوز ' + plim + '% ويحتاج اعتماد المدير (تم إرسال الطلب)'); result.push(sm); continue; }
+          (out.auditTrail = out.auditTrail || []).unshift({ id: ctxE.uid(), kind: 'price', medId: sm.id, name: sm.name, old: sm.price, new: money(n.price), by: who, date: ctxE.date, time: ctxE.time });
+        }
         const diff = Object.keys({ ...sm, ...n }).filter(k => !['qty', 'batches'].includes(k) && !eq(sm[k], n[k]));
         if (diff.length && !has('inventory.edit')) { bad('meds', 'تعديل بيانات الصنف (' + diff.join('،') + ') غير مسموح'); result.push(sm); continue; }
         if (!has('inventory.edit') && (sm.batches || []).length !== (n.batches || []).length) { bad('meds', 'تعديل الدفعات غير مسموح'); result.push(sm); continue; }
@@ -143,10 +158,11 @@ function create(dir) {
       for (const cs of c.sales) {
         const ss = sMap.get(cs.id);
         if (ss) {
-          if (!!ss.returned !== !!cs.returned) { if (has('sale.cancel')) { ss.returned = !!cs.returned; ss.returnedBy = who; } else bad('sales', 'إلغاء/إرجاع الفاتورة غير مسموح'); }
+          if (!!ss.returned !== !!cs.returned) { if (!has('sale.cancel')) bad('sales', 'إلغاء/إرجاع الفاتورة غير مسموح'); else if (!needOp('cancel', ss.id, 'إلغاء/إرجاع فاتورة ' + (ss.no || ss.id), undefined, 'cancel')) bad('sales', 'إلغاء الفاتورة يحتاج اعتماد المدير (تم إرسال الطلب)'); else { ss.returned = !!cs.returned; ss.returnedBy = who; } }
           continue;
         }
         if (money(cs.discount) > 0 && !has('sale.discount')) { bad('sales', 'منح خصم غير مسموح'); continue; }
+        if (money(cs.discount) > 0) { const gross = money(cs.subtotal) || money(cs.total) + money(cs.discount), pct = gross > 0 ? money(cs.discount) / gross * 100 : 100, lim = money((out.settings || {}).discountLimitPct) || 10; if (pct > lim + 0.001 && !needOp('discount', 'discount', 'خصم ' + Math.round(pct * 100) / 100 + '% (الحد ' + lim + '%)', pct, 'discount')) { bad('sales', 'الخصم يتجاوز الحد المسموح ويحتاج اعتماد المدير (تم إرسال الطلب)'); continue; } }
         const n = clone(cs); n.cashier = who;
         if (n.type === 'credit') { n.paid = false; n.paidAmount = 0; n.remaining = money(n.total); }
         else { n.paidAmount = money(n.total); n.remaining = 0; }
@@ -249,12 +265,14 @@ function create(dir) {
     /* pos counter only moves forward; settings only by admins */
     if (c.pos) out.pos = { ...c.pos, no: Math.max(money(c.pos.no), money((db.pos || {}).no)) };
     if (c.settings && (has('users.admin') || has('finance.view'))) out.settings = { ...out.settings, ...c.settings, authV: (out.settings || {}).authV, authAt: (out.settings || {}).authAt };
-    if (has('users.admin')) for (const k of Object.keys(c)) if (!(k in out) && !['users', 'session', 'authState', 'supPayments', 'stocktakes', 'approvals', 'stockMoves'].includes(k)) out[k] = c[k];
+    if (has('users.admin')) for (const k of Object.keys(c)) if (!(k in out) && !SERVER_OWNED.includes(k)) out[k] = c[k];
 
     if (rej.length) {
+      reqs.forEach(r => Erp.requestOp(db, r, ctxE));
       audit('محاولة غير مصرح بها (الخادم)', rej.map(r => r.why).join(' | '), who, 'مرفوض'); persist();
       return { ok: false, rejected: rej, snapshot: snapshot(user) };
     }
+    used.forEach(id => { const g = (out.approvals || []).find(a => a.id === id); if (g) { g.used = true; g.usedAt = ctxE.date + ' ' + ctxE.time; } });
     db = out; persist();
     return { ok: true, rejected: [] };
   }
@@ -297,6 +315,49 @@ function create(dir) {
     'stocktake.submit': (t, v) => stockOp(t, v, 'stock.count', 'تقديم الجرد', (w, v, u, P, ctx) => Stock.stSubmit(w, v, u.name, ctx)),
     'stocktake.decide': (t, v) => stockOp(t, v, 'stock.approve', 'اعتماد الجرد', (w, v, u, P, ctx) => Stock.stDecide(w, v, u.name, ctx)),
 
+    'fin.op': (t, v) => stockOp(t, v, 'finance.manage', 'العمليات المالية', (w, v, u, P, ctx) => Erp.finOp(w, v, u.name, ctx)),
+    'shift.open': (t, v) => stockOp(t, v, 'finance.manage', 'فتح وردية', (w, v, u, P, ctx) => Erp.shiftOpen(w, v, u.name, ctx)),
+    'shift.close': (t, v) => stockOp(t, v, 'finance.manage', 'إغلاق وردية', (w, v, u, P, ctx) => Erp.shiftClose(w, v, u.name, ctx)),
+    'supplier.rate': (t, v) => stockOp(t, v, 'finance.manage', 'تقييم مورد', (w, v, u, P, ctx) => Erp.rateOp(w, v, u.name, ctx)),
+    'ops.decide': (t, v) => stockOp(t, v, 'ops.approve', 'اعتماد عملية', (w, v, u, P, ctx) => Erp.decideOp(w, v, u.name, ctx)),
+    'erp.query': (t, v = {}) => {
+      const u = authed(t); if (!u || u.mustChange) return { error: 'انتهت الجلسة' };
+      const P = permsOf(u), need = (p) => P.includes(p), today = undefined, db2 = db;
+      switch (v.what) {
+        case 'finance': return need('finance.view') ? { ok: true, data: Erp.financeSummary(db2, today) } : deny(u, 'عرض المالية');
+        case 'analytics': return need('finance.view') && need('cost.view') ? { ok: true, data: Erp.analytics(db2, v.period || 'month', today, v.custom) } : deny(u, 'تحليلات المبيعات');
+        case 'series': return need('finance.view') && need('cost.view') ? { ok: true, data: Erp.series(db2, v.gran || 'day', v.from, v.to) } : deny(u, 'تحليلات المبيعات');
+        case 'prices': return need('finance.view') ? { ok: true, data: v.key ? Erp.compare(db2, v.key) : Erp.priceHistory(db2) } : deny(u, 'مقارنة الأسعار');
+        case 'cheaper': return need('finance.view') ? { ok: true, data: Erp.cheaper(db2, v.key, v.supplierId, v.effCost) } : deny(u, 'مقارنة الأسعار');
+        case 'ratings': return need('finance.view') ? { ok: true, data: Erp.ratings(db2) } : deny(u, 'تقييم الموردين');
+        case 'split': return need('finance.view') ? { ok: true, data: Erp.splitPurchase(db2, v.lines || []) } : deny(u, 'توزيع المشتريات');
+        case 'plan': return need('finance.view') ? { ok: true, data: Erp.purchasePlan(db2, today) } : deny(u, 'خطة الشراء');
+        case 'anomalies': return need('finance.view') ? { ok: true, data: Erp.anomalies(db2, today, v.days) } : deny(u, 'تنبيهات الأمان');
+        case 'branches': return need('finance.view') ? { ok: true, data: Erp.branchReport(db2, today, v.period) } : deny(u, 'تقارير الفروع');
+        case 'ask': return { ok: true, data: Erp.ask(db2, String(v.q || '').slice(0, 300), P, today) };
+        case 'report': return { ok: true, data: Erp.dailyReport(db2, P, today) };
+        case 'notifications': return { ok: true, data: Erp.notifications(db2, P, today) };
+        case 'search': return { ok: true, data: Erp.search(snapshot(u), v.q, v.limit) };
+        case 'recognize': return { ok: true, data: Erp.recognize(snapshot(u), v.texts) };
+        default: return { error: 'استعلام غير معروف' };
+      }
+    },
+    /* WhatsApp: official Cloud API only, admin-triggered, never automatic; token comes from the environment, never from the data */
+    'whatsapp.send': async (t) => {
+      const u = authed(t); if (!u || u.mustChange) return { error: 'انتهت الجلسة' };
+      if (!permsOf(u).includes('users.admin')) return deny(u, 'إرسال واتساب');
+      const wa = (db.settings || {}).whatsapp || {}, token = process.env.OLIVIA_WA_TOKEN, doFetch = (opts && opts.fetch) || (typeof fetch === 'function' ? fetch : null);
+      if (!wa.enabled) return { error: 'واتساب غير مفعّل' };
+      if (!token) return { error: 'لم يُضبط OLIVIA_WA_TOKEN على هذا الجهاز' };
+      if (!wa.to || !wa.phoneId) return { error: 'أكمل رقم المستلم و Phone number ID' };
+      if (!doFetch) return { error: 'الشبكة غير متاحة' };
+      const rep = Erp.dailyReport(db, permsOf(u));
+      try {
+        const r = await doFetch('https://graph.facebook.com/v19.0/' + encodeURIComponent(wa.phoneId) + '/messages', { method: 'POST', headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' }, body: JSON.stringify({ messaging_product: 'whatsapp', to: wa.to, type: 'text', text: { body: rep.text } }) });
+        audit('إرسال تقرير واتساب', r.ok ? 'تم' : 'فشل ' + r.status, u.name, r.ok ? 'مكتمل' : 'فشل'); persist();
+        return r.ok ? { ok: true } : { error: 'رفض واتساب الطلب (' + r.status + ')' };
+      } catch (e) { return { error: 'تعذر الاتصال بواتساب' }; }
+    },
     'suppliers.settle': (t, v = {}) => {
       const u = authed(t); if (!u || u.mustChange) return { error: 'انتهت الجلسة' };
       if (!permsOf(u).includes('supplier.settle')) return deny(u, 'تسديد الموردين');
