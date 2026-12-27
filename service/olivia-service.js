@@ -6,7 +6,7 @@ const path = require('path');
 const crypto = require('crypto');
 const Calc = require('../js/calc.js');
 
-const PERMS = ['cost.view', 'finance.view', 'sale.discount', 'sale.cancel', 'users.admin', 'inventory.edit'];
+const PERMS = ['cost.view', 'finance.view', 'sale.discount', 'sale.cancel', 'users.admin', 'inventory.edit', 'supplier.settle'];
 const ROLE_PERMS = {
   manager: PERMS.slice(),
   accountant: ['cost.view', 'finance.view'],
@@ -90,7 +90,7 @@ function create(dir) {
       (s.sales || []).forEach(x => { delete x.cost; });
     }
     if (!has('finance.view')) {
-      ['purchases', 'suppliers', 'expenses', 'transfers', 'cashTx', 'employees', 'log'].forEach(k => { if (k in s) s[k] = []; });
+      ['purchases', 'suppliers', 'expenses', 'transfers', 'cashTx', 'employees', 'log', 'supPayments'].forEach(k => { if (k in s) s[k] = []; });
       (s.boxes || []).forEach(b => { b.balance = 0; });
       (s.meds || []).forEach(m => { delete m.supplier; });
     }
@@ -103,7 +103,7 @@ function create(dir) {
     const rej = [];
     const out = clone(db);
     const bad = (what, why) => rej.push({ what, why });
-    const money = n => Number.isFinite(Number(n)) ? Number(n) : 0;
+    const money = n => Number.isFinite(Number(n)) ? Number(n) : 0, num2 = n => Math.round(money(n) * 100);
 
     /* meds */
     if (Array.isArray(c.meds)) {
@@ -177,10 +177,17 @@ function create(dir) {
       if (!Array.isArray(c[k])) continue;
       if (has('finance.view')) {
         out[k] = c[k];
+        if (k === 'suppliers') {
+          const sm = new Map((db.suppliers || []).map(x => [x.id, x]));
+          out.suppliers = c.suppliers.map(x => { const o = sm.get(x.id), n = { ...x }; if (o && o.credit !== undefined) n.credit = o.credit; else delete n.credit; return n; });
+        }
         if (k === 'purchases') {
-          const known = new Set((db.purchases || []).map(p => p.id));
+          const known = new Map((db.purchases || []).map(p => [p.id, p])), types = Calc.payTypes(out.settings).map(x => x[0]);
           out.purchases = c.purchases.map(p => {
-            if (known.has(p.id) || !Array.isArray(p.items)) return p;
+            const old = known.get(p.id);
+            if (old) { if (num2(p.paid) !== num2(old.paid)) bad('purchases', 'تعديل المبلغ المسدد يتم عبر التسديد فقط'); return { ...p, paid: old.paid, remaining: old.remaining }; }
+            if (p.payType && !types.includes(p.payType)) bad('purchases', 'طريقة الدفع غير مفعّلة');
+            if (!Array.isArray(p.items)) return p;
             const items = p.items.map(it => { const x = Calc.line(it); return { ...it, qty: x.qty, cost: x.cost, bonusQty: x.bonusQty, received: x.received, total: x.total, effCost: x.effCost }; });
             const total = Calc.r2(items.reduce((a, i) => a + i.total, 0)), pay = Calc.payment(total, p.payType, p.paid);
             return { ...p, items, total, ...pay, by: who };
@@ -202,7 +209,7 @@ function create(dir) {
     /* pos counter only moves forward; settings only by admins */
     if (c.pos) out.pos = { ...c.pos, no: Math.max(money(c.pos.no), money((db.pos || {}).no)) };
     if (c.settings && (has('users.admin') || has('finance.view'))) out.settings = { ...out.settings, ...c.settings, authV: (out.settings || {}).authV, authAt: (out.settings || {}).authAt };
-    if (has('users.admin')) for (const k of Object.keys(c)) if (!(k in out) && !['users', 'session', 'authState'].includes(k)) out[k] = c[k];
+    if (has('users.admin')) for (const k of Object.keys(c)) if (!(k in out) && !['users', 'session', 'authState', 'supPayments'].includes(k)) out[k] = c[k];
 
     if (rej.length) {
       audit('محاولة غير مصرح بها (الخادم)', rej.map(r => r.why).join(' | '), who, 'مرفوض'); persist();
@@ -231,6 +238,15 @@ function create(dir) {
 
   const M = {
     status: () => ({ initialized: !!db }),
+
+    'suppliers.settle': (t, v = {}) => {
+      const u = authed(t); if (!u || u.mustChange) return { error: 'انتهت الجلسة' };
+      if (!permsOf(u).includes('supplier.settle')) return deny(u, 'تسديد الموردين');
+      const work = clone(db), now = new Date(), ctx = { uid: () => crypto.randomBytes(6).toString('hex'), date: now.toISOString().slice(0, 10), time: now.toTimeString().slice(0, 8) };
+      const r = Calc.settle(work, v, u.name, ctx);
+      if (r.error) { audit('تسديد مورد مرفوض', r.error, u.name, 'مرفوض'); persist(); return { error: r.error }; }
+      db = work; persist(); return { ok: true, payment: r.payment, snapshot: snapshot(u) };
+    },
 
     import: (_t, legacy) => {
       if (db) return { error: 'قاعدة البيانات موجودة مسبقاً' };

@@ -9,7 +9,8 @@ const Auth = (() => {
     'finance.view': 'الأقسام المالية والتقارير',
     'sale.discount': 'منح خصم على الفاتورة',
     'sale.cancel': 'إلغاء / إرجاع فاتورة',
-    'users.admin': 'إدارة المستخدمين والصلاحيات'
+    'users.admin': 'إدارة المستخدمين والصلاحيات',
+    'supplier.settle': 'تسديد مستحقات الموردين'
   };
   const ROLE_PERMS = {
     manager: Object.keys(PERMS),
@@ -21,6 +22,7 @@ const Auth = (() => {
   const RULES = [
     [/^(userAdd|userDel|userPw|userOff|userPerm|userRole)/, 'users.admin'],
     [/^posDisc/, 'sale.discount'],
+    [/^(supPay|supSettle|purPay)/, 'supplier.settle'],
     [/^saleReturn|^saleCancel|^invoiceCancel/, 'sale.cancel'],
     [/^(export|exportCsv|exportXlsx|exportPdf|trPricing)/, 'cost.view'],
     [/^(resetDb|restore|importJson)/, 'users.admin']
@@ -168,6 +170,16 @@ const Auth = (() => {
     sending = false;
   }
 
+  /* service call that returns a fresh snapshot (pending local changes are committed first) */
+  async function call(method, payload) {
+    if (!apiMode) return { error: 'الخدمة غير مفعّلة' };
+    while (sending) await new Promise(r => setTimeout(r, 30));
+    if (dirty) await flush();
+    const r = await NET(method, token, payload);
+    if (r && r.snapshot) { Store.db = r.snapshot; if (can('users.admin')) { try { Migrate(Store.db); } catch (e) { } } }
+    return r;
+  }
+
   /* ---- screens ---- */
   const css = '<style>.au{min-height:100vh;display:flex;align-items:center;justify-content:center;background:linear-gradient(135deg,#eafaf3,#fff 60%,#fbf6e6);padding:16px}.au-c{width:min(400px,100%);background:#fff;border-radius:22px;box-shadow:0 12px 40px rgba(14,143,105,.18);padding:30px 26px;text-align:center}.au-c h3{margin:8px 0 14px;color:#0e8f69}.au-c .inp{width:100%;margin:6px 0;box-sizing:border-box}.au-c small{display:block;color:#7a8a85;margin-top:10px;line-height:1.8}</style>';
   const shell = (title, body) => $('#app').innerHTML = css + `<div class="au" dir="rtl"><div class="au-c"><div class="logo big">OLIVIA<small>نظام إدارة الصيدليات المتكامل</small></div><h3>${title}</h3>${body}</div></div>`;
@@ -310,5 +322,5 @@ const Auth = (() => {
   }
 
   wrapAll();
-  return { hashPw, check, setPw, can, gate, policy, PERMS, ROLE_PERMS, cur, wrapAll, migrate, usersPage, apiMode };
+  return { hashPw, check, setPw, can, gate, policy, PERMS, ROLE_PERMS, cur, wrapAll, migrate, usersPage, apiMode, call };
 })();

@@ -78,3 +78,10 @@ Open note: the term «فاقدي» in the suppliers section was **not** interpre
 
 ### Tests
 `apitest.js` (service over HTTP, 30 checks incl. tamper attempts) ALL PASS; `phase2.js` (11 server checks) ALL PASS; `rcvui.js` (UI receive flow) ALL PASS; legacy `authtest2.js` ALL PASS; 21 desktop routes 0 JS errors.
+## Phase 3 - Suppliers, debts, settlement (done)
+- New permission `supplier.settle` (manager only). Service method `suppliers.settle` runs `Calc.settle` on the server DB (FIFO allocation; modes full / partial / advance), reduces the cash box, writes cashTx (with user), `supPayments` (history + receipt data) and the audit log. Unauthorised calls are denied and audited.
+- `commit()` guards: `supPayments` and supplier `credit` are server-owned; `paid` of existing purchases cannot be changed by clients; purchases with a disabled payType are rejected. Employees/non-finance users get empty `supPayments`.
+- UI (`js/p9.js`): supplier detail (totals, paid, remaining, credit, last purchase, status, invoices, payment history, linked cash movements), settlement modal, printable receipt, payment types card in Inventory > Settings (`settings.payTypes`, labels/enabled; cash always on). Receive page payType options come from settings.
+- Left out: the term `فاقدي` (not assumed).
+- Tests: phase3.js 18/18, apitest, phase2, rcvui, authtest2 all pass; settleui (UI settlement + receipt + pay types) pass; 21 routes 0 JS errors; Electron IPC smoke test against dist\win-unpacked (OliviaIPC exposed, token rejection, login, settle guard) pass.
+- Limitations: Supabase sync and mobile are not service-aware yet; advance credit is recorded, not auto-applied to new invoices.
