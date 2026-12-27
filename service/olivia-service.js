@@ -5,12 +5,13 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const Calc = require('../js/calc.js');
+const Stock = require('../js/stock.js');
 
-const PERMS = ['cost.view', 'finance.view', 'sale.discount', 'sale.cancel', 'users.admin', 'inventory.edit', 'supplier.settle'];
+const PERMS = ['cost.view', 'finance.view', 'sale.discount', 'sale.cancel', 'users.admin', 'inventory.edit', 'supplier.settle', 'stock.count', 'stock.approve'];
 const ROLE_PERMS = {
   manager: PERMS.slice(),
   accountant: ['cost.view', 'finance.view'],
-  pharmacist: ['sale.discount', 'sale.cancel', 'inventory.edit'],
+  pharmacist: ['sale.discount', 'sale.cancel', 'inventory.edit', 'stock.count'],
   cashier: [], employee: []
 };
 const GRANTABLE = ['sale.discount', 'sale.cancel'];
@@ -65,7 +66,7 @@ function create(dir) {
     try { if (fs.existsSync(file)) fs.copyFileSync(file, file + '.bak'); } catch (e) { }
     fs.renameSync(tmp, file);
   };
-  db = load();
+  db = load(); if (db) Stock.syncAll(db);
 
   const stamp = () => ({ date: new Date().toISOString().slice(0, 10), time: new Date().toTimeString().slice(0, 8) });
   const audit = (op, details, who, status = 'مكتمل') => {
@@ -89,6 +90,10 @@ function create(dir) {
       (s.meds || []).forEach(m => { HIDDEN_COST.forEach(k => delete m[k]); (m.batches || []).forEach(b => HIDDEN_COST.forEach(k => delete b[k])); });
       (s.sales || []).forEach(x => { delete x.cost; });
     }
+    if (!has('stock.count') && !has('stock.approve')) s.stocktakes = [];
+    if (!has('inventory.edit') && !has('stock.approve')) { s.approvals = []; s.stockMoves = []; }
+    else if (!has('stock.approve')) s.approvals = (s.approvals || []).filter(a => a.by === user.name);
+    if (!has('cost.view')) (s.stocktakes || []).forEach(st => { (st.lines || []).forEach(l => { delete l.unitCost; }); if (st.summary) { delete st.summary.shortageValue; delete st.summary.surplusValue; delete st.summary.netValue; } });
     if (!has('finance.view')) {
       ['purchases', 'suppliers', 'expenses', 'transfers', 'cashTx', 'employees', 'log', 'supPayments'].forEach(k => { if (k in s) s[k] = []; });
       (s.boxes || []).forEach(b => { b.balance = 0; });
@@ -200,6 +205,41 @@ function create(dir) {
 
     for (const k of ['patients', 'locations']) if (c[k] !== undefined) out[k] = c[k];
 
+    /* stock quantity gate: a quantity may only move through sales, returns, purchases or transfers in this change set;
+       anything else is a manual edit and needs stock.approve (others must use stock.adjust / stocktake approval) */
+    {
+      const exp = {}, add = (id, d) => { exp[id] = (exp[id] || 0) + d; }, qn = i => money(i.qty);
+      const oldSales = new Map((db.sales || []).map(s => [s.id, s]));
+      for (const s of out.sales || []) {
+        const o = oldSales.get(s.id);
+        if (!o) { if (!s.returned) (s.items || []).forEach(i => add(i.id, -qn(i))); }
+        else if (!!o.returned !== !!s.returned) (s.items || []).forEach(i => add(i.id, (s.returned ? 1 : -1) * qn(i)));
+      }
+      const medByCat = new Map((out.meds || []).filter(m => m.catalogId).map(m => [m.catalogId, m.id]));
+      const recv = list => { const r = {}; (list || []).forEach(p => (p.items || []).forEach(i => { const id = medByCat.get(i.catId); if (id) r[id] = (r[id] || 0) + money(i.received !== undefined ? i.received : i.qty); })); return r; };
+      const ro = recv(db.purchases), rn = recv(out.purchases);
+      for (const id of new Set([...Object.keys(ro), ...Object.keys(rn)])) add(id, (rn[id] || 0) - (ro[id] || 0));
+      const oldTr = new Map((db.transfers || []).map(t => [t.id, t])), newTr = new Map((out.transfers || []).map(t => [t.id, t]));
+      const trD = t => (t.items || []).forEach(i => add(i.id, (t.dir === 'out' ? -1 : 1) * qn(i) * (t.__rev ? -1 : 1)));
+      for (const [id, t] of newTr) if (!oldTr.has(id)) trD(t);
+      for (const [id, t] of oldTr) if (!newTr.has(id)) trD({ ...t, __rev: true });
+      const oldMeds = new Map((db.meds || []).map(m => [m.id, m])), ctxS = { uid: () => crypto.randomBytes(6).toString('hex'), date: new Date().toISOString().slice(0, 10), time: new Date().toTimeString().slice(0, 8) };
+      for (const m of out.meds || []) {
+        const o = oldMeds.get(m.id), before = o ? money(o.qty) : 0, after = money(m.qty);
+        const expected = Math.max(0, before + (exp[m.id] || 0));
+        if (after !== expected) {
+          if (!has('stock.approve')) { bad('meds', 'تعديل الكمية يحتاج موافقة (' + (m.name || m.id) + ') - استخدم طلب تعديل المخزون أو الجرد'); continue; }
+          Stock.record(out, m, before, after, 'manual', who, ctxS, '', 'تعديل مباشر من المدير');
+        }
+        const known = new Map(((o && o.batches) || []).map(b => [b.id, b.left]));
+        (m.batches || []).forEach(b => { if (b.id && known.has(b.id)) b.left = known.get(b.id); else if (b.left === undefined || money(b.left) > money(b.qty)) b.left = money(b.qty); });
+      }
+      /* FEFO stamp for new sales, then reconcile batches to the quantities */
+      const oldIds = new Set((db.sales || []).map(s => s.id)), taken = new Map();
+      (out.sales || []).filter(s => !oldIds.has(s.id) && !s.returned).forEach(s => (s.items || []).forEach(i => { const m = oldMeds.get(i.id); if (m) i.fefo = Stock.fefo(m, i.qty, taken).allocations; }));
+      Stock.syncAll(out);
+    }
+
     /* audit log: append-only, stamped with the authenticated user */
     if (Array.isArray(c.log)) {
       const seen = new Set((out.log || []).map(l => l.id)), fresh = c.log.filter(l => !seen.has(l.id)).map(l => ({ ...l, emp: who, by: user.id }));
@@ -209,7 +249,7 @@ function create(dir) {
     /* pos counter only moves forward; settings only by admins */
     if (c.pos) out.pos = { ...c.pos, no: Math.max(money(c.pos.no), money((db.pos || {}).no)) };
     if (c.settings && (has('users.admin') || has('finance.view'))) out.settings = { ...out.settings, ...c.settings, authV: (out.settings || {}).authV, authAt: (out.settings || {}).authAt };
-    if (has('users.admin')) for (const k of Object.keys(c)) if (!(k in out) && !['users', 'session', 'authState', 'supPayments'].includes(k)) out[k] = c[k];
+    if (has('users.admin')) for (const k of Object.keys(c)) if (!(k in out) && !['users', 'session', 'authState', 'supPayments', 'stocktakes', 'approvals', 'stockMoves'].includes(k)) out[k] = c[k];
 
     if (rej.length) {
       audit('محاولة غير مصرح بها (الخادم)', rej.map(r => r.why).join(' | '), who, 'مرفوض'); persist();
@@ -217,6 +257,17 @@ function create(dir) {
     }
     db = out; persist();
     return { ok: true, rejected: [] };
+  }
+
+  /* stock operations: permission check, run on a copy, persist atomically, return a fresh snapshot (never raw cost data) */
+  function stockOp(t, v, perm, label, fn) {
+    const u = authed(t); if (!u || u.mustChange) return { error: 'انتهت الجلسة' };
+    const P = permsOf(u); if (!P.includes(perm)) return deny(u, label);
+    const work = clone(db), now = new Date(), ctx = { uid: () => crypto.randomBytes(6).toString('hex'), date: now.toISOString().slice(0, 10), time: now.toTimeString().slice(0, 8) };
+    const r = fn(work, v || {}, u, P, ctx);
+    if (r.error) { audit(label + ' مرفوض', r.error, u.name, 'مرفوض'); persist(); return { error: r.error }; }
+    db = work; persist();
+    return { ok: true, pending: !!r.pending, id: (r.stocktake || r.request || {}).id, snapshot: snapshot(u) };
   }
 
   /* ---------- sessions ---------- */
@@ -239,6 +290,13 @@ function create(dir) {
   const M = {
     status: () => ({ initialized: !!db }),
 
+    'stock.adjust': (t, v) => stockOp(t, v, 'inventory.edit', 'تعديل المخزون', (w, v, u, P, ctx) => Stock.adjust(w, v, u.name, ctx, P.includes('stock.approve'))),
+    'stock.decide': (t, v) => stockOp(t, v, 'stock.approve', 'اعتماد تعديل المخزون', (w, v, u, P, ctx) => Stock.decide(w, v, u.name, ctx)),
+    'stocktake.start': (t, v) => stockOp(t, v, 'stock.count', 'بدء الجرد', (w, v, u, P, ctx) => Stock.stStart(w, v, u.name, ctx)),
+    'stocktake.count': (t, v) => stockOp(t, v, 'stock.count', 'عد الجرد', (w, v, u, P, ctx) => Stock.stCount(w, v, u.name, ctx)),
+    'stocktake.submit': (t, v) => stockOp(t, v, 'stock.count', 'تقديم الجرد', (w, v, u, P, ctx) => Stock.stSubmit(w, v, u.name, ctx)),
+    'stocktake.decide': (t, v) => stockOp(t, v, 'stock.approve', 'اعتماد الجرد', (w, v, u, P, ctx) => Stock.stDecide(w, v, u.name, ctx)),
+
     'suppliers.settle': (t, v = {}) => {
       const u = authed(t); if (!u || u.mustChange) return { error: 'انتهت الجلسة' };
       if (!permsOf(u).includes('supplier.settle')) return deny(u, 'تسديد الموردين');
@@ -252,7 +310,7 @@ function create(dir) {
       if (db) return { error: 'قاعدة البيانات موجودة مسبقاً' };
       if (!legacy || legacy.v !== 1 || !Array.isArray(legacy.users) || !legacy.users.length) return { error: 'بيانات غير صالحة' };
       fs.writeFileSync(path.join(dir, 'legacy-import-backup.json'), JSON.stringify(legacy));
-      db = clone(legacy); delete db.session;
+      db = clone(legacy); delete db.session; Stock.syncAll(db);
       db.users.forEach(u => { delete u.pin; if (!u.hash) { setPassword(u, crypto.randomBytes(12).toString('hex') + 'a1', true); u.active = false; } });
       db.authState = { fails: {} };
       audit('استيراد البيانات إلى خدمة OLIVIA', 'ترحيل قاعدة البيانات المحلية إلى الخدمة المحمية', 'النظام');

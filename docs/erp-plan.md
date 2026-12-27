@@ -85,3 +85,12 @@ Open note: the term «فاقدي» in the suppliers section was **not** interpre
 - Left out: the term `فاقدي` (not assumed).
 - Tests: phase3.js 18/18, apitest, phase2, rcvui, authtest2 all pass; settleui (UI settlement + receipt + pay types) pass; 21 routes 0 JS errors; Electron IPC smoke test against dist\win-unpacked (OliviaIPC exposed, token rejection, login, settle guard) pass.
 - Limitations: Supabase sync and mobile are not service-aware yet; advance credit is recorded, not auto-applied to new invoices.
+
+## Phase 4 - Inventory, batches, expiry, stocktake (done)
+- `js/stock.js` (shared by browser + Electron service): per-batch records (`id`, `left`), FEFO allocation, configurable expiry levels (`settings.expiryLevels`, default 30/60/90 + expired), rescue list, supplier return list (`returnWindowDays`), dead stock (`deadDays`), stock-out forecast and suggested purchase (`forecastDays`, `coverDays`) - real sales only.
+- Service: new perms `stock.count` (pharmacist) and `stock.approve` (manager). Methods `stock.adjust`, `stock.decide`, `stocktake.start/count/submit/decide`. `stocktakes`, `approvals`, `stockMoves` are server-owned (client cannot forge/wipe).
+- Stock gate in `commit()`: a quantity change not explained by a sale/return/purchase/transfer is rejected unless the user has `stock.approve` (then logged as a manual stock move). Sales get an `item.fefo` lot stamp.
+- Stocktake: full / partial (location or type) / barcode; applies `counted - systemAtStart` only after approval, so sales during the count are kept. Cost/value hidden without `cost.view`.
+- UI: inventory pages "الدفعات والصلاحية", "الجرد الذكي", "التوقع والراكد", settings card; `medStock`/`medDispose` now need a reason and an approval for non-managers.
+- Tests: phase4.js 52/52, stkui.js, regressions phase2/3, rcvui, settleui, authtest2, apitest all pass; 25 routes 0 JS errors.
+- Limitations: legacy (no service) mode has no server enforcement; Supabase/mobile are not service-aware; pharmacists cannot add a med with qty>0 directly; counters see system qty (no blind count).

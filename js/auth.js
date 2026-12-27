@@ -10,12 +10,14 @@ const Auth = (() => {
     'sale.discount': 'منح خصم على الفاتورة',
     'sale.cancel': 'إلغاء / إرجاع فاتورة',
     'users.admin': 'إدارة المستخدمين والصلاحيات',
-    'supplier.settle': 'تسديد مستحقات الموردين'
+    'supplier.settle': 'تسديد مستحقات الموردين',
+    'stock.count': 'إجراء الجرد وطلب تعديل المخزون',
+    'stock.approve': 'اعتماد الجرد وتعديلات المخزون'
   };
   const ROLE_PERMS = {
     manager: Object.keys(PERMS),
     accountant: ['cost.view', 'finance.view'],
-    pharmacist: ['sale.discount', 'sale.cancel'],
+    pharmacist: ['sale.discount', 'sale.cancel', 'stock.count'],
     cashier: [], employee: []
   };
   const GRANTABLE = ['sale.discount', 'sale.cancel'];
@@ -23,6 +25,8 @@ const Auth = (() => {
     [/^(userAdd|userDel|userPw|userOff|userPerm|userRole)/, 'users.admin'],
     [/^posDisc/, 'sale.discount'],
     [/^(supPay|supSettle|purPay)/, 'supplier.settle'],
+    [/^(stkStart|stkCount|stkSubmit)/, 'stock.count'],
+    [/^(stkDecide|apvDecide)/, 'stock.approve'],
     [/^saleReturn|^saleCancel|^invoiceCancel/, 'sale.cancel'],
     [/^(export|exportCsv|exportXlsx|exportPdf|trPricing)/, 'cost.view'],
     [/^(resetDb|restore|importJson)/, 'users.admin']
