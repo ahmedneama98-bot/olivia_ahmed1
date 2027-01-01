@@ -7,6 +7,8 @@ const crypto = require('crypto');
 const Calc = require('../js/calc.js');
 const Stock = require('../js/stock.js');
 const Erp = require('../js/erp.js');
+const AI = require('./ai.js');
+const X = require('./extras.js');
 
 const PERMS = ['cost.view', 'finance.view', 'sale.discount', 'sale.cancel', 'users.admin', 'inventory.edit', 'supplier.settle', 'stock.count', 'stock.approve', 'finance.manage', 'ops.approve'];
 const ROLE_PERMS = {
@@ -16,7 +18,7 @@ const ROLE_PERMS = {
   cashier: [], employee: []
 };
 const GRANTABLE = ['sale.discount', 'sale.cancel'];
-const SERVER_OWNED = ['users', 'session', 'authState', 'supPayments', 'stocktakes', 'approvals', 'stockMoves', 'accounts', 'finTx', 'shifts', 'supRatings', 'auditTrail'];
+const SERVER_OWNED = ['users', 'session', 'authState', 'supPayments', 'stocktakes', 'approvals', 'stockMoves', 'aiActions', 'aiPurchaseLists', 'medRef', 'accounts', 'finTx', 'shifts', 'supRatings', 'auditTrail'];
 const HIDDEN_COST = ['cost', 'buyPrice', 'bonus', 'bonusQty', 'bonusPct', 'unitCost'];
 const IDLE_MS = 8 * 3600 * 1000;
 const clone = o => JSON.parse(JSON.stringify(o));
@@ -83,7 +85,7 @@ function create(dir, opts) {
     if (user.mustChange) {
       Object.keys(s).forEach(k => { if (['v', 'users', 'session'].includes(k)) return; s[k] = Array.isArray(s[k]) ? [] : (k === 'pos' ? s[k] : {}); });
     }
-    delete s.authState;
+    delete s.authState; delete s.aiActions; if (!has('finance.view')) delete s.aiPurchaseLists;
     s.users = db.users.filter(u => !user.mustChange || u.id === user.id).map(u => has('users.admin')
       ? { id: u.id, name: u.name, username: u.username, role: u.role, active: u.active !== false, perms: u.perms || [], mustChange: !!u.mustChange }
       : { id: u.id, name: u.name, role: u.role, active: u.active !== false });
@@ -264,7 +266,7 @@ function create(dir, opts) {
 
     /* pos counter only moves forward; settings only by admins */
     if (c.pos) out.pos = { ...c.pos, no: Math.max(money(c.pos.no), money((db.pos || {}).no)) };
-    if (c.settings && (has('users.admin') || has('finance.view'))) out.settings = { ...out.settings, ...c.settings, authV: (out.settings || {}).authV, authAt: (out.settings || {}).authAt };
+    if (c.settings && (has('users.admin') || has('finance.view'))) out.settings = { ...out.settings, ...c.settings, authV: (out.settings || {}).authV, authAt: (out.settings || {}).authAt, lan: (out.settings || {}).lan };
     if (has('users.admin')) for (const k of Object.keys(c)) if (!(k in out) && !SERVER_OWNED.includes(k)) out[k] = c[k];
 
     if (rej.length) {
@@ -305,6 +307,59 @@ function create(dir, opts) {
     persist(); return { ok: true, snapshot: snapshot(u) };
   }
 
+  /* ---------- AI helpers: key store (env var wins; otherwise AES-GCM file bound to this machine/user), chats, staged actions ---------- */
+  const num0 = n => Number.isFinite(Number(n)) ? Number(n) : 0;
+  const aiCfg = () => (db && db.settings && db.settings.ai) || {};
+  const secretFile = path.join(dir, 'ai-secret.bin'), chatFile = path.join(dir, 'ai-chats.json');
+  const secretKey = () => crypto.scryptSync(require('os').hostname() + '|' + (() => { try { return require('os').userInfo().username; } catch (e) { return ''; } })() + '|olivia-ai', 'olivia-ai-salt', 32);
+  function aiKey() {
+    if (process.env.OLIVIA_OPENAI_KEY) return process.env.OLIVIA_OPENAI_KEY.trim();
+    try { const b = fs.readFileSync(secretFile), d = crypto.createDecipheriv('aes-256-gcm', secretKey(), b.subarray(0, 12)); d.setAuthTag(b.subarray(12, 28)); return Buffer.concat([d.update(b.subarray(28)), d.final()]).toString('utf8'); } catch (e) { return null; }
+  }
+  function aiSetKey(k) {
+    if (!k) { try { fs.unlinkSync(secretFile); } catch (e) { } return; }
+    const iv = crypto.randomBytes(12), c = crypto.createCipheriv('aes-256-gcm', secretKey(), iv), enc = Buffer.concat([c.update(k, 'utf8'), c.final()]);
+    fs.writeFileSync(secretFile, Buffer.concat([iv, c.getAuthTag(), enc]), { mode: 0o600 });
+  }
+  const chatsLoad = () => { try { return JSON.parse(fs.readFileSync(chatFile, 'utf8')) || {}; } catch (e) { return {}; } };
+  const chatsSave = s => { for (const k of Object.keys(s)) s[k] = s[k].slice(0, 50); fs.writeFileSync(chatFile, JSON.stringify(s)); };
+  function aiPropose(u, P, a, chatId) {
+    const mk = (kind, params, summary) => { const x = { id: 'ai' + crypto.randomBytes(5).toString('hex'), kind, params, summary, reason: String(a.reason || '').slice(0, 300), by: u.id, byName: u.name, chatId, status: 'pending', at: new Date().toISOString() }; (db.aiActions = db.aiActions || []).unshift(x); if (db.aiActions.length > 300) db.aiActions.length = 300; persist(); return { staged: true, actionId: x.id, summary, note: 'لم يُنفَّذ شيء. ينتظر موافقة المستخدم الصريحة.' }; };
+    if (a.kind === 'price_change') {
+      if (!P.includes('inventory.edit')) return { error: 'denied', note: 'تعديل الأسعار يحتاج صلاحية غير متاحة لهذا المستخدم.' };
+      const m = (db.meds || []).find(x => x.id === a.medId), p = Number(a.newPrice); if (!m) return { error: 'الصنف غير موجود' }; if (!(p > 0) || !Number.isFinite(p)) return { error: 'سعر غير صالح' };
+      return mk('price_change', { medId: m.id, name: m.name, newPrice: p }, `تغيير سعر «${m.name}» من ${num0(m.price)} إلى ${p}`);
+    }
+    if (a.kind === 'purchase_list') {
+      if (!P.includes('finance.view')) return { error: 'denied', note: 'قوائم الشراء تحتاج صلاحية مالية.' };
+      const ids = new Map((db.meds || []).map(m => [m.id, m.name])), lines = (Array.isArray(a.lines) ? a.lines : []).slice(0, 100).filter(l => ids.has(l.medId) && Number(l.qty) > 0 && Number(l.qty) <= 100000).map(l => ({ medId: l.medId, name: ids.get(l.medId), qty: Math.floor(Number(l.qty)) }));
+      if (!lines.length) return { error: 'لا أصناف صالحة في القائمة' };
+      return mk('purchase_list', { lines }, `حفظ قائمة شراء من ${lines.length} صنف (مسودة، لا تُرسل لأي مورد)`);
+    }
+    return { error: 'نوع إجراء غير مدعوم' };
+  }
+  /* ---------- automatic backups + daily/monthly reports (files under the data dir; the UI lists them) ---------- */
+  const bdir = path.join(dir, 'backups'), rdir = path.join(dir, 'reports');
+  const listBackups = () => { try { return fs.readdirSync(bdir).filter(f => /^olivia-backup-.*\.json$/.test(f)).sort().reverse().slice(0, 60).map(f => ({ file: f, size: fs.statSync(path.join(bdir, f)).size })); } catch (e) { return []; } };
+  const listReports = () => { try { return fs.readdirSync(rdir).filter(f => /\.json$/.test(f)).sort().reverse().slice(0, 60).map(f => ({ file: f })); } catch (e) { return []; } };
+  function makeBackup(kind) {
+    fs.mkdirSync(bdir, { recursive: true });
+    const name = 'olivia-backup-' + new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19) + '-' + kind + '.json';
+    fs.writeFileSync(path.join(bdir, name), JSON.stringify(db));
+    const all = listBackups(); all.slice(30).forEach(b => { try { fs.unlinkSync(path.join(bdir, b.file)); } catch (e) { } });
+    return name;
+  }
+  function tick() {
+    if (!db) return;
+    const today = stamp().date, has = k => listBackups().some(b => b.file.includes(today.replace(/-/g, '-')) && b.file.endsWith('-' + k + '.json'));
+    if (!has('auto')) makeBackup('auto');
+    const all = { cost: true, fin: true }; fs.mkdirSync(rdir, { recursive: true });
+    const P = ['cost.view', 'finance.view'], y = new Date(today + 'T00:00:00Z'); y.setUTCDate(y.getUTCDate() - 1); const yd = y.toISOString().slice(0, 10);
+    const dfile = path.join(rdir, 'daily-' + yd + '.json'); if (!fs.existsSync(dfile)) fs.writeFileSync(dfile, JSON.stringify({ kind: 'daily', date: yd, generatedAt: new Date().toISOString(), report: Erp.dailyReport(db, P, yd), liquidity: X.liquidity(db, today) }));
+    const pm = new Date(today.slice(0, 8) + '01T00:00:00Z'); pm.setUTCMonth(pm.getUTCMonth() - 1); const mk = pm.toISOString().slice(0, 7), mfile = path.join(rdir, 'monthly-' + mk + '.json');
+    if (!fs.existsSync(mfile)) { const from = mk + '-01', e = new Date(pm); e.setUTCMonth(e.getUTCMonth() + 1); e.setUTCDate(0); fs.writeFileSync(mfile, JSON.stringify({ kind: 'monthly', month: mk, generatedAt: new Date().toISOString(), pnl: Erp.pnl(db, { from, to: e.toISOString().slice(0, 10), days: e.getUTCDate() }), finance: Erp.financeSummary(db, today) })); }
+  }
+
   const M = {
     status: () => ({ initialized: !!db }),
 
@@ -339,8 +394,102 @@ function create(dir, opts) {
         case 'notifications': return { ok: true, data: Erp.notifications(db2, P, today) };
         case 'search': return { ok: true, data: Erp.search(snapshot(u), v.q, v.limit) };
         case 'recognize': return { ok: true, data: Erp.recognize(snapshot(u), v.texts) };
+        case 'liquidity': return need('finance.view') ? { ok: true, data: X.liquidity(db2) } : deny(u, 'توقع السيولة');
+        case 'debtplan': return need('finance.view') ? { ok: true, data: X.debtPlan(db2, undefined, Number(v.reserveDays) > 0 ? Math.min(90, Number(v.reserveDays)) : 14) } : deny(u, 'خطة سداد الديون');
+        case 'customers': return { ok: true, data: X.customers(db2, need('users.admin')) };
+        case 'medcheck': return { ok: true, data: X.medCheck(db2, Array.isArray(v.ingredients) ? v.ingredients.slice(0, 50) : []) };
+        case 'alternatives': return { ok: true, data: X.alternatives(db2, String(v.id || '')) };
+        case 'medref': return { ok: true, data: db2.medRef ? { source: db2.medRef.source, updated: db2.medRef.updated, count: db2.medRef.count } : null, disclaimer: X.DISCLAIMER };
+        case 'backups': return need('users.admin') ? { ok: true, data: listBackups() } : deny(u, 'النسخ الاحتياطية');
+        case 'reports': return need('finance.view') ? { ok: true, data: listReports() } : deny(u, 'التقارير الدورية');
+        case 'logins': return need('users.admin') ? { ok: true, data: (db2.log || []).filter(l => /تسجيل دخول|فشل تسجيل/.test(l.op)).slice(0, 100) } : deny(u, 'سجل الدخول');
         default: return { error: 'استعلام غير معروف' };
       }
+    },
+    'med.import': (t, v = {}) => {
+      const u = authed(t); if (!u || u.mustChange) return { error: 'انتهت الجلسة' };
+      if (!permsOf(u).includes('users.admin')) return deny(u, 'استيراد مرجع الأدوية');
+      const work = clone(db), r = X.medImport(work, v, u.name, stamp().date); if (r.error) return r;
+      db = work; audit('استيراد مرجع تداخلات دوائية', r.imported + ' صف · المصدر: ' + r.source + ' · ' + r.updated, u.name); persist(); return r;
+    },
+    'backup.create': (t) => {
+      const u = authed(t); if (!u || u.mustChange) return { error: 'انتهت الجلسة' };
+      if (!permsOf(u).includes('users.admin')) return deny(u, 'إنشاء نسخة احتياطية');
+      const f = makeBackup('manual'); audit('نسخة احتياطية يدوية', f, u.name); persist(); return { ok: true, file: f };
+    },
+    'backup.restore': (t, v = {}) => {
+      const u = authed(t); if (!u || u.mustChange) return { error: 'انتهت الجلسة' };
+      if (!permsOf(u).includes('users.admin')) return deny(u, 'استرجاع نسخة احتياطية');
+      const name = path.basename(String(v.file || '')); if (!/^olivia-backup-[\w-]+\.json$/.test(name)) return { error: 'اسم ملف غير صالح' };
+      const p = path.join(dir, 'backups', name); let d; try { d = JSON.parse(fs.readFileSync(p, 'utf8')); } catch (e) { return { error: 'تعذر قراءة النسخة' }; }
+      if (!d || d.v !== 1 || !Array.isArray(d.users) || !d.users.length) return { error: 'نسخة غير صالحة' };
+      makeBackup('pre-restore'); const users = db.users; db = d; db.users = users; Stock.syncAll(db);
+      audit('استرجاع نسخة احتياطية', name + ' (حسابات المستخدمين الحالية محفوظة)', u.name); persist(); return { ok: true, snapshot: snapshot(u) };
+    },
+    /* ---------- OLIVIA AI assistant (OpenAI via this service only; the key never leaves it) ---------- */
+    'ai.status': (t) => {
+      const u = authed(t); if (!u || u.mustChange) return { error: 'انتهت الجلسة' };
+      const c = aiCfg(), k = aiKey(); return { ok: true, enabled: c.enabled !== false, hasKey: !!k, source: k ? (process.env.OLIVIA_OPENAI_KEY ? 'env' : 'store') : null, model: c.model || 'gpt-4o-mini', ready: c.enabled !== false && !!k };
+    },
+    'ai.config': (t, v = {}) => {
+      const u = authed(t); if (!u || u.mustChange) return { error: 'انتهت الجلسة' };
+      if (!permsOf(u).includes('users.admin')) return deny(u, 'إعدادات الذكاء الاصطناعي');
+      db.settings = db.settings || {}; const c = db.settings.ai = Object.assign({}, db.settings.ai);
+      if (typeof v.enabled === 'boolean') c.enabled = v.enabled;
+      if (typeof v.model === 'string' && /^[\w.:-]{2,60}$/.test(v.model)) c.model = v.model;
+      if (v.clearKey) aiSetKey(null);
+      else if (typeof v.key === 'string' && v.key.trim()) { if (!/^[\w-]{20,300}$/.test(v.key.trim())) return { error: 'صيغة المفتاح غير صحيحة' }; aiSetKey(v.key.trim()); }
+      audit('إعدادات الذكاء الاصطناعي', (c.enabled === false ? 'معطّل' : 'مفعّل') + (v.key ? ' · تم حفظ مفتاح جديد' : '') + (v.clearKey ? ' · حذف المفتاح' : ''), u.name); persist();
+      return M['ai.status'](t);
+    },
+    'ai.chat': async (t, v = {}) => {
+      const u = authed(t); if (!u || u.mustChange) return { error: 'انتهت الجلسة' };
+      const msg = String(v.message || '').trim().slice(0, 1500); if (!msg) return { error: 'اكتب سؤالاً' };
+      const P = permsOf(u), c = aiCfg(), key = aiKey(), store = chatsLoad(), mine = store[u.id] = store[u.id] || [];
+      let chat = mine.find(x => x.id === v.chatId); if (!chat) { chat = { id: 'c' + crypto.randomBytes(5).toString('hex'), title: msg.slice(0, 40), messages: [] }; mine.unshift(chat); }
+      const push = (role, content, extra) => { chat.messages.push(Object.assign({ role, content, at: new Date().toISOString() }, extra)); if (chat.messages.length > 200) chat.messages.splice(0, chat.messages.length - 200); chat.updated = new Date().toISOString(); };
+      const history = chat.messages.filter(m => m.role === 'user' || m.role === 'assistant');
+      push('user', msg);
+      let out;
+      if (c.enabled === false || !key) {
+        const a = Erp.ask(db, msg, P);
+        out = { answer: (c.enabled === false ? 'اتصال الذكاء الاصطناعي (OpenAI) معطّل من الإعدادات.' : 'لم يُضبط مفتاح OpenAI بعد — يضيفه المدير من «المساعد الذكي ← الإعدادات» أو بمتغير البيئة OLIVIA_OPENAI_KEY.') + ' أجيب حالياً بالأسئلة الأساسية من بيانات النظام فقط:\n\n' + a.answer, mode: 'local', tools: [] };
+      } else {
+        const doFetch = (opts && opts.fetch) || (typeof fetch === 'function' ? fetch : null); if (!doFetch) return { error: 'الشبكة غير متاحة' };
+        const propose = a => aiPropose(u, P, a, chat.id);
+        const r = await AI.chatLoop({ doFetch, key, base: process.env.OLIVIA_OPENAI_BASE || (opts && opts.openaiBase) || 'https://api.openai.com/v1', model: c.model || 'gpt-4o-mini', history, message: msg, db, P, ctx: { propose } });
+        if (r.error) { chat.messages.pop(); chatsSave(store); return { error: r.error, chatId: chat.id }; }
+        out = Object.assign({ mode: 'openai' }, r);
+      }
+      push('assistant', out.answer, { tools: out.tools, mode: out.mode }); chatsSave(store);
+      audit('سؤال للمساعد الذكي', (out.mode === 'openai' ? 'OpenAI' : 'محلي') + (out.tools && out.tools.length ? ' · أدوات: ' + [...new Set(out.tools)].join('،') : ''), u.name); persist();
+      return { ok: true, chatId: chat.id, answer: out.answer, mode: out.mode, tools: out.tools, actions: (db.aiActions || []).filter(a => a.by === u.id && a.chatId === chat.id && a.status === 'pending') };
+    },
+    'ai.history': (t, v = {}) => {
+      const u = authed(t); if (!u || u.mustChange) return { error: 'انتهت الجلسة' };
+      const mine = chatsLoad()[u.id] || []; if (v.chatId) { const c = mine.find(x => x.id === v.chatId); return c ? { ok: true, chat: c } : { error: 'المحادثة غير موجودة' }; }
+      return { ok: true, chats: mine.map(c => ({ id: c.id, title: c.title, updated: c.updated, count: c.messages.length })) };
+    },
+    'ai.actions': (t) => {
+      const u = authed(t); if (!u || u.mustChange) return { error: 'انتهت الجلسة' };
+      return { ok: true, actions: (db.aiActions || []).filter(a => a.by === u.id).slice(0, 50) };
+    },
+    'ai.decide': (t, v = {}) => {
+      const u = authed(t); if (!u || u.mustChange) return { error: 'انتهت الجلسة' };
+      const a = (db.aiActions || []).find(x => x.id === v.id && x.by === u.id); if (!a) return { error: 'الإجراء غير موجود' };
+      if (a.status !== 'pending') return { error: 'تم البت في هذا الإجراء مسبقاً' };
+      const P = permsOf(u);
+      if (v.approve !== true) { a.status = 'rejected'; a.decidedAt = new Date().toISOString(); audit('رفض إجراء من المساعد', a.summary, u.name); persist(); return { ok: true, action: a }; }
+      if (a.kind === 'price_change') {
+        if (!P.includes('inventory.edit')) return deny(u, 'تعديل الأسعار');
+        const m = (db.meds || []).find(x => x.id === a.params.medId); if (!m) return { error: 'الصنف لم يعد موجوداً' };
+        a.params.oldPrice = num0(m.price); m.price = a.params.newPrice;
+      } else if (a.kind === 'purchase_list') {
+        if (!P.includes('finance.view')) return deny(u, 'الأقسام المالية');
+        (db.aiPurchaseLists = db.aiPurchaseLists || []).unshift({ id: 'pl' + crypto.randomBytes(4).toString('hex'), lines: a.params.lines, by: u.name, ...stamp(), note: a.reason });
+      } else return { error: 'نوع غير مدعوم' };
+      a.status = 'approved'; a.decidedAt = new Date().toISOString(); audit('تنفيذ إجراء اقترحه المساعد بموافقة المستخدم', a.summary, u.name); persist();
+      return { ok: true, action: a, snapshot: snapshot(u) };
     },
     /* WhatsApp: official Cloud API only, admin-triggered, never automatic; token comes from the environment, never from the data */
     'whatsapp.send': async (t) => {
@@ -358,6 +507,77 @@ function create(dir, opts) {
         return r.ok ? { ok: true } : { error: 'رفض واتساب الطلب (' + r.status + ')' };
       } catch (e) { return { error: 'تعذر الاتصال بواتساب' }; }
     },
+    /* Mobile/offline queue: each sale carries a client-generated id, so a retry after a dropped connection never duplicates it.
+       Prices, cost, totals, cash and stock are all computed here; the client only says which items, how many and the discount. */
+    'sales.sync': (t, v = {}) => {
+      const u = authed(t); if (!u || u.mustChange) return { error: 'انتهت الجلسة' };
+      const P = permsOf(u), has = p => P.includes(p), list = (Array.isArray(v.sales) ? v.sales : []).slice(0, 200);
+      const work = clone(db), now = new Date(), ctx = { uid: () => crypto.randomBytes(6).toString('hex'), date: now.toISOString().slice(0, 10), time: now.toTimeString().slice(0, 8) };
+      const num = n => Number.isFinite(Number(n)) ? Number(n) : 0, results = [], used = [], taken = new Map();
+      work.sales = work.sales || []; work.log = work.log || []; work.pos = work.pos || { no: 1 };
+      for (const cs of list) {
+        const id = String((cs && cs.id) || '');
+        if (!/^[\w-]{4,64}$/.test(id)) { results.push({ id, status: 'rejected', reason: 'معرّف غير صالح' }); continue; }
+        const ex = work.sales.find(x => x.id === id); if (ex) { results.push({ id, status: 'dup', no: ex.no }); continue; }
+        const lines = Array.isArray(cs.items) ? cs.items : []; let why = '';
+        if (!lines.length || lines.length > 100) why = 'فاتورة بدون أصناف';
+        const items = [];
+        for (const l of lines) {
+          const m = work.meds.find(x => x.id === l.id), q = Math.floor(num(l.qty));
+          if (!m || !(q > 0) || q > 10000) { why = 'صنف أو كمية غير صالحة'; break; }
+          items.push({ id: m.id, name: m.name, qty: q, price: num(m.price), barcode: m.barcode });
+        }
+        if (why) { results.push({ id, status: 'rejected', reason: why }); continue; }
+        const subtotal = Math.round(items.reduce((a, i) => a + i.qty * i.price, 0) * 100) / 100, discount = Math.max(0, num(cs.discount));
+        if (discount > subtotal) { results.push({ id, status: 'rejected', reason: 'الخصم أكبر من الإجمالي' }); continue; }
+        if (discount > 0) {
+          if (!has('sale.discount')) { results.push({ id, status: 'rejected', reason: 'منح خصم غير مسموح' }); continue; }
+          const pct = subtotal > 0 ? discount / subtotal * 100 : 100, lim = num((work.settings || {}).discountLimitPct) || 10;
+          if (pct > lim + 0.001 && !has('ops.approve')) {
+            const g = Erp.grantFor(work, 'discount', u.name, 'discount', pct);
+            if (g) used.push(g.id); else { Erp.requestOp(work, { opType: 'discount', ref: 'discount', label: 'خصم ' + Math.round(pct * 100) / 100 + '% (الحد ' + lim + '%)', amount: pct, reason: 'discount', by: u.name }, ctx); results.push({ id, status: 'rejected', reason: 'الخصم يتجاوز الحد ويحتاج اعتماد المدير (تم إرسال الطلب)' }); continue; }
+          }
+        }
+        const type = cs.type === 'credit' ? 'credit' : 'cash', total = Math.round((subtotal - discount) * 100) / 100;
+        let cost = 0, over = false;
+        for (const i of items) {
+          const m = work.meds.find(x => x.id === i.id); cost += i.qty * num(m.cost);
+          i.fefo = Stock.fefo(m, i.qty, taken).allocations; if (num(m.qty) < i.qty) over = true; m.qty = Math.max(0, num(m.qty) - i.qty);
+        }
+        const sale = { id, no: work.pos.no, date: ctx.date, time: ctx.time, items, subtotal, discount, total, cost, type, customer: String(cs.customer || 'عميل نقدي').slice(0, 80), returned: false, paid: type !== 'credit', paidAmount: type === 'credit' ? 0 : total, remaining: type === 'credit' ? total : 0, cashier: u.name, source: 'mobile', clientAt: String(cs.at || '').slice(0, 30) };
+        if (over) sale.oversold = true;
+        work.sales.unshift(sale); work.pos.no = num(work.pos.no) + 1;
+        if (type !== 'credit') {
+          const b = (work.boxes || []).find(x => x.id === 'sales');
+          if (b) { b.balance = num(b.balance) + total; (work.cashTx = work.cashTx || []).unshift({ id: ctx.uid(), date: ctx.date, time: ctx.time, box: b.name, boxId: 'sales', type: 'in', amount: total, note: 'فاتورة بيع #' + sale.no, by: u.name }); }
+        }
+        work.log.unshift({ id: 'sv' + ctx.uid(), op: 'عملية بيع (موبايل)', date: ctx.date, time: ctx.time, emp: u.name, details: 'فاتورة #' + sale.no + ' - ' + total + (over ? ' (كمية أكبر من المتوفر)' : ''), status: 'مكتمل' });
+        results.push({ id, status: 'ok', no: sale.no, oversold: over });
+      }
+      used.forEach(gid => { const g = (work.approvals || []).find(a => a.id === gid); if (g) { g.used = true; g.usedAt = ctx.date + ' ' + ctx.time; } });
+      Stock.syncAll(work); db = work; persist();
+      return { ok: true, results, snapshot: snapshot(u) };
+    },
+
+    /* LAN access for the mobile app: only an admin can see the address or switch it on; everything else still needs a token */
+    'lan.get': t => {
+      const u = authed(t); if (!u || u.mustChange) return { error: 'انتهت الجلسة' };
+      if (!permsOf(u).includes('users.admin')) return deny(u, 'إعدادات الشبكة');
+      const cfg = (db.settings || {}).lan || {}, hooks = (opts && opts.lan) || {};
+      const os = require('os'), addresses = [];
+      Object.values(os.networkInterfaces()).forEach(l => (l || []).forEach(a => { if (a.family === 'IPv4' && !a.internal) addresses.push(a.address); }));
+      return { ok: true, available: !!hooks.apply, enabled: !!cfg.enabled, running: !!(hooks.active && hooks.active()), port: cfg.port || (hooks.port || 8787), addresses };
+    },
+    'lan.set': (t, v = {}) => {
+      const u = authed(t); if (!u || u.mustChange) return { error: 'انتهت الجلسة' };
+      if (!permsOf(u).includes('users.admin')) return deny(u, 'إعدادات الشبكة');
+      const hooks = (opts && opts.lan) || {}; if (!hooks.apply) return { error: 'الوصول عبر الشبكة غير متاح في هذا الوضع' };
+      db.settings = db.settings || {}; db.settings.lan = { enabled: !!v.enabled, port: hooks.port || 8787 };
+      audit(v.enabled ? 'تفعيل الوصول عبر الشبكة' : 'إيقاف الوصول عبر الشبكة', 'المنفذ ' + db.settings.lan.port, u.name); persist();
+      Promise.resolve(hooks.apply(!!v.enabled)).catch(() => { });
+      return { ok: true, enabled: !!v.enabled };
+    },
+
     'suppliers.settle': (t, v = {}) => {
       const u = authed(t); if (!u || u.mustChange) return { error: 'انتهت الجلسة' };
       if (!permsOf(u).includes('supplier.settle')) return deny(u, 'تسديد الموردين');
@@ -448,7 +668,9 @@ function create(dir, opts) {
       const f = Object.prototype.hasOwnProperty.call(M, method) && M[method]; if (!f) return { error: 'طلب غير معروف' };
       try { return f(token, payload); } catch (e) { return { error: 'خطأ في الخدمة: ' + e.message }; }
     },
-    file
+    file,
+    tick: () => { try { tick(); } catch (e) { } },
+    lanCfg: () => (db && db.settings && db.settings.lan) || {}
   };
 }
 module.exports = { create, ROLE_PERMS, PERMS };

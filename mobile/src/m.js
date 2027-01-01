@@ -68,7 +68,7 @@
   };
   function sellConfirm() {
     const p = Store.db.pos; if (!p.cart.length) return;
-    if (!Shift.current()) return toast('لا توجد وردية مفتوحة — افتح وردية من النظام أولاً');
+    if (!(window.Link && Link.linked()) && !Shift.current()) return toast('لا توجد وردية مفتوحة — افتح وردية من النظام أولاً');
     const w = Ix.check(), tot = p.cart.reduce((a, c) => a + c.qty * c.price, 0);
     const d = document.createElement('div'); d.className = 'sheet';
     d.innerHTML = `<div><h3>تأكيد البيع النقدي</h3>${w.length ? Ix.html(w) : ''}<dl><div><dt>عدد الأصناف</dt><dd>${p.cart.length}</dd></div><div><dt>الإجمالي</dt><dd>${cur(tot)}</dd></div></dl><p><button class="btn" id="ok">${w.length ? 'متابعة رغم التحذير' : 'تأكيد البيع'}</button> <button class="btn sec" id="no">إلغاء</button></p></div>`;
@@ -76,6 +76,7 @@
       if (e.target === d || e.target.id === 'no') d.remove();
       if (e.target.id === 'ok') {
         d.remove(); App.draft.ack = Ix.sig(w); const n = Store.db.sales.length;
+        if (window.Link && Link.linked()) { Link.queueSale(p.cart.map(c => ({ id: c.id, qty: c.qty }))); p.cart = []; Store.save(); App.draft.ack = ''; toast(navigator.onLine ? 'تم إرسال الفاتورة للنظام' : 'حُفظت الفاتورة وستُرسل عند عودة الاتصال'); location.hash = '#/sales'; render(); return; }
         Actions.posSell({ dataset: { kind: 'cash' } }); App.draft.ack = '';
         if (Store.db.sales.length === n) toast('لم تتم العملية'); else { toast('تم البيع — فاتورة #' + Store.db.sales[0].no); location.hash = '#/sales'; render(); }
       }
@@ -95,7 +96,7 @@
   };
   V.employees = () => `<div class="card">${Store.db.employees.map(e => `<div class="row"><div class="g"><b>${esc(e.name)}</b><small>${esc(e.role || 'موظف')}</small></div><span class="pill ${e.active ? 'p-ok' : 'p-out'}">${e.active ? 'نشط' : 'موقوف'}</span></div>`).join('') || empty()}</div>`;
   V.audit = () => `<div class="card">${Store.db.log.slice(0, 100).map(l => `<div class="row"><div class="g"><b>${esc(l.op)}</b><small>${esc(l.details || '')}</small></div><div class="e"><small>${esc(l.date)}<br>${esc(l.emp || '')}</small></div></div>`).join('') || empty()}</div>`;
-  V.sync = () => { const c = Store.db.settings.supa || {}; return `<div class="card"><h3>☁ الربط مع Supabase</h3><label class="field"><span>Project URL</span><input id="su" value="${esc(c.url || '')}" placeholder="https://xxxx.supabase.co"></label><label class="field"><span>anon key</span><input id="sk" value="${esc(c.key || '')}"></label><label><input type="checkbox" id="son" ${c.on ? 'checked' : ''}> تفعيل</label><p><button class="btn" id="ssave">حفظ</button> <button class="btn sec" id="spull">⬇ سحب</button> <button class="btn sec" id="spush">⬆ رفع</button></p><small>${c.lastPull ? 'آخر سحب: ' + esc(c.lastPull.slice(0, 16).replace('T', ' ')) : 'لم يتم السحب بعد'}</small></div>`; };
+  V.sync = () => { const c = Store.db.settings.supa || {}; return (window.Link ? Link.ui(esc) : '') + `<div class="card"><h3>☁ الربط مع Supabase</h3><label class="field"><span>Project URL</span><input id="su" value="${esc(c.url || '')}" placeholder="https://xxxx.supabase.co"></label><label class="field"><span>anon key</span><input id="sk" value="${esc(c.key || '')}"></label><label><input type="checkbox" id="son" ${c.on ? 'checked' : ''}> تفعيل</label><p><button class="btn" id="ssave">حفظ</button> <button class="btn sec" id="spull">⬇ سحب</button> <button class="btn sec" id="spush">⬆ رفع</button></p><small>${c.lastPull ? 'آخر سحب: ' + esc(c.lastPull.slice(0, 16).replace('T', ' ')) : 'لم يتم السحب بعد'}</small></div>`; };
 
   function render() {
     const r = V[route()] ? route() : 'home', tab = TABS.some(t => t[0] === r) ? r : 'more';
@@ -113,6 +114,7 @@
     const ps = document.getElementById('psell'); if (ps) ps.onclick = sellConfirm;
     ['scan', 'scan2'].forEach(id => { const b = document.getElementById(id); if (b) b.onclick = scan; });
     const g = id => document.getElementById(id);
+    if (window.Link) Link.bind(g, toast, render);
     if (g('ssave')) g('ssave').onclick = () => { const c = Store.db.settings.supa = Store.db.settings.supa || {}; c.url = g('su').value.trim(); c.key = g('sk').value.trim(); c.on = g('son').checked; Store.save(); toast('تم الحفظ'); };
     if (g('spull')) g('spull').onclick = async () => { try { const r = await Supa.pull(); toast(`تم السحب: ${r.added} جديد، ${r.updated} محدّث`); render(); } catch (e) { toast('فشل: ' + e.message); } };
     if (g('spush')) g('spush').onclick = async () => { try { toast('تم رفع ' + await Supa.push() + ' سجل'); } catch (e) { toast('فشل: ' + e.message); } };

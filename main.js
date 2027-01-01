@@ -36,13 +36,20 @@ function setupUpdates() {
 // The data service owns the database (userData/olivia-data/olivia-vault.json); the renderer only holds a permission-filtered snapshot.
 let service = null;
 function startService() {
-  service = require('./service/olivia-service').create(path.join(app.getPath('userData'), 'olivia-data'));
+  const fs = require('fs'); let lanSrv = null; const PORT = Number(process.env.OLIVIA_PORT) || 8787;
+  /* LAN transport for the mobile app: toggled by an admin from the app (settings.lan) or by OLIVIA_LAN=1 / an "enable-lan" file. Off by default. */
+  const lan = {
+    port: PORT, active: () => !!lanSrv,
+    apply: async on => {
+      if (!on) { if (lanSrv) { const s = lanSrv; lanSrv = null; await new Promise(r => { s.close(() => r()); if (s.closeAllConnections) s.closeAllConnections(); }); } return; }
+      if (lanSrv) return;
+      lanSrv = await require('./service/http').serve(service, { port: PORT, host: process.env.OLIVIA_HOST || '0.0.0.0', origins: ['*'] });
+    }
+  };
+  service = require('./service/olivia-service').create(path.join(app.getPath('userData'), 'olivia-data'), { lan });
   ipcMain.handle('olivia:call', (e, method, token, payload) => service.handle(String(method), token, payload));
-  // Optional LAN/mobile transport: set OLIVIA_LAN=1 (or create an empty "enable-lan" file in userData). Off by default.
-  const fs = require('fs');
-  if (process.env.OLIVIA_LAN === '1' || fs.existsSync(path.join(app.getPath('userData'), 'enable-lan'))) {
-    require('./service/http').serve(service, { port: Number(process.env.OLIVIA_PORT) || 8787, host: process.env.OLIVIA_HOST || '0.0.0.0', origins: ['*'] }).catch(() => {});
-  }
+  setTimeout(() => service.tick(), 5000); setInterval(() => service.tick(), 3600 * 1000);
+  if (process.env.OLIVIA_LAN === '1' || fs.existsSync(path.join(app.getPath('userData'), 'enable-lan')) || service.lanCfg().enabled) lan.apply(true).catch(() => { });
 }
 app.whenReady().then(() => { startService(); createWindow(); setupUpdates(); });
 app.on('window-all-closed', () => app.quit());

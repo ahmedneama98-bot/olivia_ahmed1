@@ -32,7 +32,8 @@
     { id: 'analytics', label: 'تحليلات المبيعات', ico: '📈', perm: 'cost.view' }, { id: 'prices', label: 'مقارنة الموردين', ico: '⚖', perm: 'finance.view' },
     { id: 'plan', label: 'خطة الشراء الذكية', ico: '🛒', perm: 'finance.view' }, { id: 'security', label: 'الأمان والاعتمادات', ico: '🛡', perm: 'finance.view' },
     { id: 'ai', label: 'مدير OLIVIA الذكي', ico: '🤖', perm: '' }, { id: 'search', label: 'البحث الذكي', ico: '🔎', perm: '' },
-    { id: 'branches', label: 'الفروع', ico: '🏬', perm: 'finance.view' }, { id: 'notify', label: 'الإشعارات و واتساب', ico: '🔔', perm: '' }
+    { id: 'branches', label: 'الفروع', ico: '🏬', perm: 'finance.view' }, { id: 'notify', label: 'الإشعارات و واتساب', ico: '🔔', perm: '' },
+    { id: 'cmd', label: 'السيولة والعملاء والطبي', ico: '🧭', perm: '' }, { id: 'sys', label: 'النسخ الاحتياطي والتقارير', ico: '💾', perm: 'users.admin' }
   ];
   const vis = () => ITEMS.filter(i => !i.perm || can(i.perm));
   const card = (ico, label, val, href, hint) => `<a href="${href}" class="card stat" style="text-decoration:none;color:inherit"><div class="sico">${ico}</div><div class="lbl">${label}</div><div class="val">${val}</div>${hint ? `<span class="hint">${hint}</span>` : ''}</a>`;
@@ -44,12 +45,12 @@
   Pages.erp = {
     side(sub) { return UI.side({ tab: 'erp', icon: '🧠', title: 'الإدارة الذكية', items: vis(), cur: sub || 'dash' }); },
     main(sub, arg, st) {
-      sub = sub || 'dash'; const it = ITEMS.find(i => i.id === sub);
+      sub = sub || 'dash'; if (App.state._xc !== sub) { App.state._xc = sub; Object.keys(XC).forEach(k => delete XC[k]); } const it = ITEMS.find(i => i.id === sub);
       if (!it || (it.perm && !can(it.perm))) return `<div class="card">${UI.empty('🔒', 'ليس لديك صلاحية لهذه الصفحة')}</div>`;
       return `<div class="phead"><h2>${it.ico} ${it.label}</h2></div>` + (PG[sub] || (() => ''))(st);
     }
   };
-  const PG = {};
+  const PG = {}, XC = {};
 
   PG.dash = st => {
     const db = Store.db, f = can('finance.view') ? Erp.financeSummary(db) : null, cv = can('cost.view');
@@ -125,10 +126,58 @@
 
   PG.branches = st => { const r = Erp.branchReport(Store.db, undefined, per(st)); return `<div class="note">${r.enabled ? 'تعدد الفروع مفعّل.' : 'تعدد الفروع غير مفعّل — الصيدلية الحالية تعمل كفرع «الرئيسي». البنية جاهزة (branchId على الحركات) ويمكن تفعيلها لاحقاً دون التأثير على البيانات الحالية. المخزون لكل فرع غير مطبّق بعد.'}</div>` + perBar(st) + `<div class="card">${UI.table(['الفرع', 'المبيعات', 'الفواتير'], r.branches.map(b => [esc(b.name), money(b.revenue), b.count]))}</div>`; };
 
+  /* Advanced pages backed by service queries (liquidity, debt plan, customers, medical reference, backups, reports). Service mode only. */
+  const xq = (k, v) => { if (!(k in XC)) { XC[k] = null; Auth.call('erp.query', v).then(r => { XC[k] = (r && r.data !== undefined) ? r : { error: (r && r.error) || 'غير متاح' }; App.render(); }); } return XC[k]; };
+  const needApi = () => `<div class="card">${UI.empty('🖥', 'هذه الصفحة تعمل في نسخة سطح المكتب (وضع الخدمة) فقط')}</div>`;
+  const wait = '<div class="card muted">جارٍ التحميل…</div>';
+  PG.cmd = st => {
+    if (!api()) return needApi();
+    let h = '';
+    if (can('finance.view')) {
+      const L = xq('liq', { what: 'liquidity' }), D = xq('plan', { what: 'debtplan' });
+      if (!L || !D) return wait;
+      const l = L.data, d = D.data;
+      h += `<div class="card"><h4>💧 توقع السيولة (توقع وليس حقيقة)</h4><p class="muted">${esc(l.basis.note)}${l.enoughData ? '' : ' — البيانات قليلة، النتائج مؤشرات أولية.'}</p><div class="grid g4">${UI.stat('💵', '', 'المتاح الآن', money(l.available), 'صناديق ' + Number(l.cash).toLocaleString('en-US') + ' · حسابات ' + Number(l.bank).toLocaleString('en-US'))}${l.horizons.map(x => UI.stat('📅', '', 'بعد ' + x.days + ' يوم', money(x.projected), 'وارد ' + Number(x.expectedIn).toLocaleString('en-US') + ' − صادر ' + Number(x.expectedOut).toLocaleString('en-US'))).join('')}</div></div>`;
+      h += `<div class="card"><h4>🏭 خطة مقترحة لسداد ديون الموردين (توصية فقط)</h4><p class="muted">${esc(d.note)}</p><p>إجمالي الديون <b>${money(d.totalDebt)}</b> · الاحتياطي التشغيلي ${money(d.reserve)} · المتاح للسداد <b>${money(d.freeToPay)}</b> · تغطية ${d.coverage}%</p>${UI.table(['المورد', 'المتبقي', 'أقدم فاتورة', 'المقترح الآن', 'يبقى'], d.suppliers.map(s => [esc(s.supplier), money(s.remaining), esc(s.oldest), money(s.suggestedNow), money(s.stillOwed)]), 'لا ديون')}</div>`;
+    }
+    const C = xq('cust', { what: 'customers' }); if (!C) return h + wait; const c = C.data;
+    h += `<div class="card"><h4>👥 تحليلات العملاء</h4><p class="muted">🔒 ${esc(c.privacy)} ${esc(c.note || '')}</p><div class="grid g2"><div>${UI.table(['أفضل العملاء', 'زيارات', 'الإجمالي', 'آخر زيارة'], c.top.map(x => [esc(x.customer), x.visits, money(x.total), esc(x.lastVisit)]), 'لا عملاء مسجلون')}</div><div>${UI.table(['عملاء منقطعون (+60 يوماً)', 'زيارات', 'الإجمالي', 'منذ (يوم)'], c.lapsed.map(x => [esc(x.customer), x.visits, money(x.total), x.daysSince]), 'لا أحد')}</div></div>
+      <div class="grid g2"><div>${UI.table(['أوقات الذروة (الساعة)', 'فواتير'], c.peakHours.map(x => [x.hour + ':00', x.invoices]), 'لا بيانات')}</div><div>${UI.table(['أصناف تُباع معاً', 'مرات'], c.soldTogether.map(x => [esc(x.a) + ' + ' + esc(x.b), x.times]), 'لا أزواج متكررة بعد')}</div></div></div>`;
+    const R = xq('medref', { what: 'medref' }); if (!R) return h + wait; const r = R.data;
+    h += `<div class="card"><h4>💊 المرجع الدوائي (التداخلات)</h4><div class="note">${esc(R.disclaimer || '')}</div>${r ? `<p>المصدر: <b>${esc(r.source)}</b> · آخر تحديث ${esc(r.updated)} · ${r.count} تداخل</p>` : '<p class="muted">لا توجد قاعدة بيانات تداخلات معتمدة. لم تُضمَّن أي بيانات سريرية في البرنامج؛ يلزم استيراد مجموعة بيانات من مصدر موثوق/مرخّص (ملف JSON بصيغة {"source","updated","rows":[{"a","b","level","text"}]}). تحليل صور الوصفات (OCR) يتطلب محرك تعرّف على النصوص غير مفعّل حالياً.</p>'}${can('users.admin') ? `<input type="file" id="medFile" accept=".json" class="inp"> <button class="btn primary" data-act="erpMedImport">استيراد ملف المرجع</button>` : ''}</div>`;
+    return h;
+  };
+  PG.sys = st => {
+    if (!api()) return needApi();
+    const B = xq('bk', { what: 'backups' }), R = xq('rp', { what: 'reports' }), Lg = xq('lg', { what: 'logins' }); if (!B || !R || !Lg) return wait;
+    return `<div class="card"><h4>💾 النسخ الاحتياطي</h4><p class="muted">نسخة تلقائية يومياً (يُحتفظ بآخر 30) داخل مجلد بيانات البرنامج. الاسترجاع يحتفظ بحسابات المستخدمين الحالية ويأخذ نسخة قبل الاسترجاع.</p><button class="btn primary" data-act="erpBackup">إنشاء نسخة الآن</button>${UI.table(['الملف', 'الحجم', ''], (B.data || []).slice(0, 15).map(b => [`<bdi dir="ltr">${esc(b.file)}</bdi>`, Math.round(b.size / 1024) + ' KB', `<button class="btn sm" data-act="erpRestore" data-f="${esc(b.file)}">استرجاع</button>`]), 'لا نسخ بعد')}</div>
+      <div class="card"><h4>🗓 التقارير اليومية والشهرية التلقائية</h4>${UI.table(['الملف'], (R.data || []).slice(0, 20).map(x => [`<bdi dir="ltr">${esc(x.file)}</bdi>`]), 'ستُنشأ تلقائياً')}</div>
+      <div class="card"><h4>🔐 سجل الدخول</h4>${UI.table(['العملية', 'المستخدم', 'التاريخ', 'الحالة'], (Lg.data || []).slice(0, 30).map(l => [esc(l.op), esc(l.emp), esc(l.date + ' ' + l.time), esc(l.status)]), 'لا بيانات')}</div>`;
+  };
+  Actions.erpBackup = async () => { const r = await Auth.call('backup.create'); UI.toast(r && r.error ? r.error : 'تم إنشاء النسخة', r && r.error ? 'err' : undefined); delete XC.bk; App.render(); };
+  Actions.erpRestore = el => UI.confirm('استرجاع هذه النسخة؟ ستُستبدل البيانات الحالية (يؤخذ نسخة احتياطية قبلها).', async () => { const r = await Auth.call('backup.restore', { file: el.dataset.f }); UI.toast(r && r.error ? r.error : 'تم الاسترجاع', r && r.error ? 'err' : undefined); Object.keys(XC).forEach(k => delete XC[k]); App.render(); });
+  Actions.erpMedImport = () => {
+    const f = document.getElementById('medFile').files[0]; if (!f) return UI.toast('اختر ملفاً', 'err');
+    f.text().then(async t => { let j; try { j = JSON.parse(t); } catch (e) { return UI.toast('ملف JSON غير صالح', 'err'); } const r = await Auth.call('med.import', j); UI.toast(r && r.error ? r.error : `تم استيراد ${r.imported} وتخطي ${r.skipped}`, r && r.error ? 'err' : undefined); delete XC.medref; App.render(); });
+  };
+
+  /* LAN access for the mobile app (admin only, service mode): address display + on/off; the service itself enforces tokens and the method allowlist */
+  let LAN = null;
+  const lanCard = () => {
+    if (!api() || !can('users.admin')) return '';
+    if (LAN === null) { LAN = {}; Auth.call('lan.get').then(r => { LAN = r || {}; App.render(); }); }
+    const l = LAN; if (l.error) return `<div class="card"><h4>📱 ربط تطبيق الموبايل</h4><p class="muted">${esc(l.error)}</p></div>`;
+    if (!l.available) return `<div class="card"><h4>📱 ربط تطبيق الموبايل</h4><p class="muted">${l.available === undefined ? 'جارٍ التحميل…' : 'غير متاح في هذا الوضع (يعمل في نسخة سطح المكتب فقط).'}</p></div>`;
+    const addr = (l.addresses || []).map(a => `<bdi dir="ltr" style="font-size:1.25em;font-weight:700;display:block">http://${esc(a)}:${l.port}</bdi>`).join('') || '<span class="muted">لم يُعثر على عنوان شبكة — تأكد من الاتصال بشبكة الواي فاي.</span>';
+    return `<div class="card"><h4>📱 ربط تطبيق الموبايل عبر الشبكة المحلية</h4><p class="muted">معطّل افتراضياً. عند التفعيل يستطيع تطبيق الموبايل فقط تسجيل الدخول بحسابات النظام نفسها ومزامنة المبيعات؛ كل طلب يتطلب جلسة مصادقة، ولا يمكن عبر الشبكة استيراد البيانات أو إدارة المستخدمين أو الإعدادات المالية. استخدم شبكة منزلية/محلية موثوقة فقط (الاتصال غير مشفّر HTTP).</p>
+      <p>الحالة: ${l.running ? '<span class="badge b-g">يعمل</span>' : '<span class="badge b-r">متوقف</span>'}</p>${l.running ? '<p>أدخل هذا العنوان في تطبيق الموبايل (المزامنة والإعدادات):</p>' + addr + '<p class="muted">قد يطلب جدار حماية Windows السماح للتطبيق بالشبكات الخاصة.</p>' : ''}
+      <button class="btn ${l.running ? '' : 'primary'}" data-act="erpLanSet" data-on="${l.running ? '' : '1'}">${l.running ? 'إيقاف الوصول عبر الشبكة' : 'تفعيل الوصول عبر الشبكة'}</button></div>`;
+  };
+  Actions.erpLanSet = async el => { const on = !!el.dataset.on; const r = await Auth.call('lan.set', { enabled: on }); if (r && r.error) UI.toast(r.error, 'err'); await new Promise(x => setTimeout(x, 400)); LAN = null; App.render(); };
   PG.notify = st => {
     const nt = Erp.notifications(Store.db, ['cost.view', 'finance.view', 'stock.approve'].filter(can)), wa = (Store.db.settings || {}).whatsapp || {};
     return `<div class="card"><h4>🔔 الإشعارات</h4>${nt.map(n => `<p>${sevB(n.sev)} <a href="${n.link}"><b>${esc(n.title)}</b></a> — ${esc(n.text)}</p>`).join('') || '<p class="muted">لا شيء.</p>'}<button class="btn" data-act="erpNotifyAllow">تفعيل إشعارات سطح المكتب</button></div>` +
-      (can('users.admin') ? `<div class="card"><h4>💬 واتساب (اختياري — معطّل افتراضياً)</h4><p class="muted">يُستخدم WhatsApp Cloud API الرسمي فقط. لا يُرسل شيء تلقائياً: الإرسال بزر يدوي من المدير. الرمز السري يُقرأ من متغير البيئة <bdi dir="ltr">OLIVIA_WA_TOKEN</bdi> على الجهاز ولا يُخزّن في البيانات.</p><label><input type="checkbox" id="waOn" ${wa.enabled ? 'checked' : ''}> تفعيل</label> <input class="inp" id="waPhone" dir="ltr" placeholder="رقم المستلم بصيغة دولية" value="${esc(wa.to || '')}"> <input class="inp" id="waId" dir="ltr" placeholder="Phone number ID" value="${esc(wa.phoneId || '')}"> <button class="btn" data-act="erpWaSave">حفظ</button> <button class="btn primary" data-act="erpWaSend" ${wa.enabled ? '' : 'disabled'}>إرسال التقرير اليومي الآن</button></div>` : '');
+      (can('users.admin') ? `<div class="card"><h4>💬 واتساب (اختياري — معطّل افتراضياً)</h4><p class="muted">يُستخدم WhatsApp Cloud API الرسمي فقط. لا يُرسل شيء تلقائياً: الإرسال بزر يدوي من المدير. الرمز السري يُقرأ من متغير البيئة <bdi dir="ltr">OLIVIA_WA_TOKEN</bdi> على الجهاز ولا يُخزّن في البيانات.</p><label><input type="checkbox" id="waOn" ${wa.enabled ? 'checked' : ''}> تفعيل</label> <input class="inp" id="waPhone" dir="ltr" placeholder="رقم المستلم بصيغة دولية" value="${esc(wa.to || '')}"> <input class="inp" id="waId" dir="ltr" placeholder="Phone number ID" value="${esc(wa.phoneId || '')}"> <button class="btn" data-act="erpWaSave">حفظ</button> <button class="btn primary" data-act="erpWaSend" ${wa.enabled ? '' : 'disabled'}>إرسال التقرير اليومي الآن</button></div>` : '') + lanCard();
   };
 
   /* ---------- actions ---------- */

@@ -31,7 +31,7 @@ const Auth = (() => {
     [/^(stkDecide|apvDecide)/, 'stock.approve'],
     [/^(erpFin|erpAcct|erpShift|erpRate)/, 'finance.manage'],
     [/^erpOpDecide/, 'ops.approve'],
-    [/^erpWa/, 'users.admin'],
+    [/^erpWa|^erpLan|^aiCfg|^aiKey|^erpBackup|^erpRestore|^erpMedImport/, 'users.admin'],
     [/^saleReturn|^saleCancel|^invoiceCancel/, 'sale.cancel'],
     [/^(export|exportCsv|exportXlsx|exportPdf|trPricing)/, 'cost.view'],
     [/^(resetDb|restore|importJson)/, 'users.admin']
@@ -88,7 +88,8 @@ const Auth = (() => {
   })();
   const apiMode = !!NET;
   let token = null, booting = apiMode; try { token = sessionStorage.getItem('olivia_tok'); } catch (e) { }
-  const SKEL = () => ({ v: 1, users: [], session: { locked: true }, settings: {}, meds: [], sales: [], log: [], boxes: [], cashTx: [], purchases: [], suppliers: [], expenses: [], transfers: [], patients: [], employees: [], pharmacies: [], locations: [], pos: { no: 1, cart: [], mode: 'val', disc: 0, patient: '', fast: false } });
+  const SKEL = () => ({ v: 1, users: [], session: { locked: true }, settings: {}, catalog: [], meds: [], sales: [], log: [], boxes: [], cashTx: [], purchases: [], suppliers: [], expenses: [], transfers: [], patients: [], employees: [], pharmacies: [], locations: [], pos: { no: 1, cart: [], mode: 'val', disc: 0, patient: '', fast: false } });
+  const fill = s => { const d = SKEL(); Object.keys(d).forEach(k => { if (s[k] === undefined) s[k] = d[k]; }); return s; };
   const cur = () => {
     const db = Store.db; if (!(db && db.session && !db.session.locked)) return null;
     const u = db.users.find(x => x.id === db.session.userId) || null;
@@ -143,7 +144,7 @@ const Auth = (() => {
 
   /* ---- service mode: bootstrap, snapshot adoption and debounced commits ---- */
   const adopt = r => {
-    Store.db = r.snapshot;
+    Store.db = fill(r.snapshot);
     if (!r.mustChange && can('users.admin')) { try { Migrate(Store.db); } catch (e) { } }
   };
   const drop = () => { token = null; try { sessionStorage.removeItem('olivia_tok'); } catch (e) { } Store.db = SKEL(); };
@@ -174,7 +175,7 @@ const Auth = (() => {
       dirty = false;
       const r = await NET('commit', token, Store.db);
       if (r.error) { if (/انتهت/.test(r.error)) { drop(); App.render(); break; } UI.toast(r.error, 'err'); }
-      else if (!r.ok) { dirty = false; Store.db = r.snapshot; UI.toast('رفضت الخدمة التغيير: ' + r.rejected.map(x => x.why).join('، '), 'err'); App.render(); }
+      else if (!r.ok) { dirty = false; Store.db = fill(r.snapshot); UI.toast('رفضت الخدمة التغيير: ' + r.rejected.map(x => x.why).join('، '), 'err'); App.render(); }
     }
     sending = false;
   }
@@ -185,7 +186,7 @@ const Auth = (() => {
     while (sending) await new Promise(r => setTimeout(r, 30));
     if (dirty) await flush();
     const r = await NET(method, token, payload);
-    if (r && r.snapshot) { Store.db = r.snapshot; if (can('users.admin')) { try { Migrate(Store.db); } catch (e) { } } }
+    if (r && r.snapshot) { Store.db = fill(r.snapshot); if (can('users.admin')) { try { Migrate(Store.db); } catch (e) { } } }
     return r;
   }
 
@@ -294,7 +295,7 @@ const Auth = (() => {
 
   if (apiMode) {
     const go = () => { location.hash = '#/' + Ext.visibleTabs()[0][0]; };
-    const call = async (m, p) => { const r = await NET(m, token, p); if (r.error) { UI.toast(r.error, 'err'); if (/انتهت/.test(r.error)) { drop(); } } else if (r.snapshot) Store.db = r.snapshot; App.render(); return r; };
+    const call = async (m, p) => { const r = await NET(m, token, p); if (r.error) { UI.toast(r.error, 'err'); if (/انتهت/.test(r.error)) { drop(); } } else if (r.snapshot) Store.db = fill(r.snapshot); App.render(); return r; };
     Actions.authLogin = async () => {
       const r = await NET('login', null, { username: ($('#auUser').value || '').trim(), password: $('#auPw').value || '' });
       if (r.error) return UI.toast(r.error, 'err');

@@ -119,7 +119,7 @@
     return `<div class="dn-shell">
     <div class="dn-main">
       <header class="dn-top"><div class="dn-brand"><div class="dn-blogo">${logo}</div><div><h2>${ph}</h2><small>معاً من أجل صحة أفضل</small></div></div>
-        <a class="dn-btn dn-botb" href="#/smart" title="المساعد الذكي"><span>${IC.ai}</span><small>المساعد</small></a>
+        <a class="dn-btn dn-botb" href="#/smart/chat" title="المساعد الذكي"><span>${IC.ai}</span><small>المساعد</small></a>
         <a class="dn-btn" href="#/help"><span>${IC.support}</span><small>الدعم</small></a>
         <button class="dn-btn bell" data-act="bell">${IC.bell}<b>${n > 99 ? '99+' : n}</b></button>
         <div class="dn-trial">${IC.cal}<span>نسخة تجريبية - متبقي 2 يوم و 23 ساعة</span></div>
