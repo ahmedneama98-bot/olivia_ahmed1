@@ -92,7 +92,7 @@
     if (window.crypto && crypto.subtle) { try { return [...new Uint8Array(await crypto.subtle.digest('SHA-256', buf))].map(x => x.toString(16).padStart(2, '0')).join(''); } catch (e) { } }
     let h = 2166136261; new Uint8Array(buf).forEach(x => { h = Math.imul(h ^ x, 16777619); }); return 'f' + (h >>> 0).toString(16) + b.size;
   }
-  async function process(blob) {
+  async function process(blob, force) {
     const bmp = await createImageBitmap(blob), w = bmp.width, h = bmp.height;
     const draw = (max) => { const k = Math.min(1, max / Math.max(w, h)), c = document.createElement('canvas'); c.width = Math.round(w * k); c.height = Math.round(h * k); const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.drawImage(bmp, 0, 0, c.width, c.height); return c; };
     const toBlob = (c, q) => new Promise(r => c.toBlob(r, 'image/jpeg', q));
@@ -101,10 +101,10 @@
     const whiteBg = px.reduce((a, b) => a + b, 0) / 4 > 215, ratio = w / h;
     const ok = Math.min(w, h) >= 200 && ratio >= 0.4 && ratio <= 2.5;
     const out = { w, h, whiteBg, ok };
-    if (ok) { out.full = await toBlob(draw(600), 0.85); out.thumb = await toBlob(draw(96), 0.8); }
+    if (ok || force) { out.full = await toBlob(draw(600), 0.85); out.thumb = await toBlob(draw(96), 0.8); }
     return out;
   }
-  async function fetchImage(url) {
+  async function fetchImage(url, force) {
     const known = await DB.get('urls', url); if (known) return { hash: known, known: true };
     const c = new AbortController(), t = setTimeout(() => c.abort(), 20000);
     try {
@@ -112,7 +112,7 @@
       const blob = await r.blob(); if (!/^image\//.test(blob.type) || blob.size < 2000) throw new Error('not an image');
       const hash = await hashBlob(blob); await DB.put('urls', url, hash);
       if (await DB.get('blobs', hash)) return { hash, known: true };
-      const p = await process(blob); if (!p.ok) return { hash, bad: 'صورة صغيرة أو بنسبة أبعاد غير مناسبة' };
+      const p = await process(blob, force); if (!p.ok && !force) return { hash, bad: 'صورة صغيرة أو بنسبة أبعاد غير مناسبة' };
       await DB.put('blobs', hash, p.full); await DB.put('thumbs', hash, p.thumb); return { hash, whiteBg: p.whiteBg };
     } finally { clearTimeout(t); }
   }
@@ -137,13 +137,14 @@
       S.stats = { total, ...cnt, searched: all.length, unsearched: Math.max(0, total - all.length), pct: total ? Math.round(cnt.confirmed / total * 1000) / 10 : 0, src, stockTotal: sk.size, stockHave };
       S.ts = Date.now(); Img.decorate(); Img.repaint(); return S.stats;
     },
-    repaint() { if (/^#\/images/.test(location.hash) && !document.querySelector('.modal-bg')) { const a = document.activeElement; if (!a || !/INPUT|TEXTAREA|SELECT/.test(a.tagName)) App.render(); } },
+    repaint() { if (/^#\/(images|catalog\/images)/.test(location.hash) && !document.querySelector('.modal-bg')) { const a = document.activeElement; if (!a || !/INPUT|TEXTAREA|SELECT/.test(a.tagName)) App.render(); } },
     async url(key, kind) {
       const m = S.metas && S.metas.get(key); if (!m || !m.hash) return '';
       const ck = key + (kind || 't'); if (S.urls.has(ck)) return S.urls.get(ck);
       const b = await DB.get(kind === 'f' ? 'blobs' : 'thumbs', m.hash); if (!b) return ''; const u = URL.createObjectURL(b); S.urls.set(ck, u); return u;
     },
     decorate() {
+      if (/^#\/catalog/.test(location.hash)) return;
       const root = document.getElementById('app'); if (!root || (!S.names.size && !S.stock.size)) return;
       let need = 0;
       root.querySelectorAll('td,b,strong,.nm,.name').forEach(el => {
@@ -210,13 +211,23 @@
     stop() { S.stop = true; },
     async retryMissing() { const all = await DB.all('meta'); for (const m of all) if (m.status === 'none') await DB.del('meta', m.key); await Img.refresh(); },
     async decide(key, ok) { const m = S.metas.get(key); if (!m) return; m.status = ok ? 'confirmed' : 'rejected'; m.manual = true; await DB.put('meta', key, m); await Img.refresh(); },
+    can() { const r = window.Ext && window.ROLES && ROLES[Ext.user().role]; return !r || r.tabs === '*' || (Array.isArray(r.tabs) && r.tabs.includes('images')); },
+    async setBlob(key, name, blob, source, url) {
+      const hash = await hashBlob(blob), p = await process(blob, true); if (!p.full) throw new Error('تعذّر قراءة الصورة');
+      if (!(await DB.get('blobs', hash))) { await DB.put('blobs', hash, p.full); await DB.put('thumbs', hash, p.thumb); }
+      if (url) await DB.put('urls', url, hash);
+      [key + 't', key + 'f'].forEach(k => S.urls.delete(k));
+      await DB.put('meta', key, { key, name, names: [name], status: 'confirmed', manual: true, conf: 1, source: source || 'manual', url: url || '', license: 'رفع يدوي', hash, fetchedAt: new Date().toISOString(), tries: 1 });
+      await Img.refresh(); fillThumbs();
+    },
+    async remove(key) { await DB.del('meta', key); [key + 't', key + 'f'].forEach(k => S.urls.delete(k)); await Img.refresh(); fillThumbs(true); },
     score, norm
   };
 
   /* ---------- page ---------- */
   const f0 = n => Number(n || 0).toLocaleString('en-US');
-  const SRC_L = { openfoodfacts: 'Open Food Facts', openbeautyfacts: 'Open Beauty Facts', openproductsfacts: 'Open Products Facts', commons: 'Wikimedia Commons' };
-  if (!App.tabs.some(t => t[0] === 'images')) App.tabs.push(['images', 'صور الأدوية', '🖼️', '#0e8f69', '#e3f6ef', '#bde7d6']);
+  const SRC_L = { openfoodfacts: 'Open Food Facts', openbeautyfacts: 'Open Beauty Facts', openproductsfacts: 'Open Products Facts', commons: 'Wikimedia Commons', manual: 'رفع يدوي' };
+  
   if (window.ROLES) ['pharmacist'].forEach(r => { if (ROLES[r] && Array.isArray(ROLES[r].tabs) && !ROLES[r].tabs.includes('images')) ROLES[r].tabs.push('images'); });
   Pages.images = {
     side() { return ''; },
@@ -228,7 +239,7 @@
       const recent = UI.table(['الدواء', 'المصدر', 'الثقة', 'الرخصة', 'تاريخ الجلب'], (S.recent || []).slice(0, 10).map(m => [esc(m.name), esc(SRC_L[m.source] || m.source), Math.round((m.conf || 0) * 100) + '%', esc(m.license || ''), esc((m.fetchedAt || '').slice(0, 10))]), 'لا توجد صور معتمدة بعد');
       const srcRows = Object.keys(st.src).map(k => `<span class="chip">${esc(SRC_L[k] || k)}: ${f0(st.src[k])}</span>`).join(' ') || '—';
       const prog = S.running ? `<div class="note"><p>⏳ جارٍ البحث: <b>${esc(S.cur)}</b> (${S.done}/${S.total}) · وُجدت ${S.found}</p></div>` : '';
-      return `<div class="toolbar" style="margin-bottom:10px"><a class="btn" href="#/inventory">← المخزن</a><a class="btn primary" href="#/images">🖼️ صور الأدوية</a></div><div class="card"><h3>صور الأدوية — لوحة المتابعة</h3><p>بحث متعدد المصادر، مطابقة صارمة (الاسم، التركيز، الشكل، الحجم، الشركة، الباركود). المؤكدة تُربط تلقائياً، المحتملة للمراجعة، الضعيفة تُرفض. الصور تُخزَّن في IndexedDB وليس في قاعدة البيانات.</p></div>
+      return `<div class="card"><h3>صور الأدوية — لوحة المتابعة</h3><p>بحث متعدد المصادر، مطابقة صارمة (الاسم، التركيز، الشكل، الحجم، الشركة، الباركود). المؤكدة تُربط تلقائياً، المحتملة للمراجعة، الضعيفة تُرفض. الصور تُخزَّن في IndexedDB وليس في قاعدة البيانات.</p></div>
       <div class="grid g4" style="margin:12px 0">${kpi('إجمالي المنتجات', f0(st.total))}${kpi('صور مؤكدة', f0(st.confirmed))}${kpi('تحتاج مراجعة', f0(st.review), '#d97706')}${kpi('بدون صورة (بحث فاشل)', f0(st.none + st.rejected), '#dc2626')}${kpi('لم يُبحث بعد', f0(st.unsearched), '#64748b')}${kpi('نسبة الاكتمال', st.pct + '%')}${kpi('أصناف المخزن بصور', f0(st.stockHave) + ' / ' + f0(st.stockTotal))}</div>
       <div class="card" style="margin-bottom:12px"><b>المصادر (عدد الصور):</b> ${srcRows}</div>${prog}
       <div class="card" style="margin-bottom:12px"><div class="toolbar">
@@ -257,5 +268,56 @@
   document.head.appendChild(st);
   const _render = App.render;
   App.render = function () { _render.apply(this, arguments); try { Img.decorate(); } catch (e) { } };
-  setTimeout(() => { Img.refresh().catch(() => { }); }, 600);
+  /* ---------- catalog integration: thumbnails tied to the drug record + per-drug image management ---------- */
+  function fillThumbs(reset) {
+    document.querySelectorAll('[data-ikey]').forEach(el => {
+      const key = el.dataset.ikey, fb = el.dataset.fb || '';
+      Img.url(key, el.dataset.big ? 'f' : 't').then(u => {
+        const src = u || fb; if (!el.isConnected) return;
+        if (src) { if (el.tagName === 'IMG') el.src = src; else { const i = document.createElement('img'); i.className = el.className.replace(' ph', ''); i.alt = ''; i.dataset.ikey = key; i.dataset.fb = fb; if (el.dataset.big) i.dataset.big = '1'; i.src = src; el.replaceWith(i); } }
+        else if (reset && el.tagName === 'IMG') { const d = document.createElement('div'); d.className = el.className + ' ph'; d.dataset.ikey = key; d.textContent = '💊'; el.replaceWith(d); }
+      });
+    });
+  }
+  const _modal = UI.modal;
+  UI.modal = function () { const r = _modal.apply(this, arguments); setTimeout(() => { Img.refresh().then(fillThumbs).catch(() => { }); }, 0); return r; };
+  const _catMounted = Pages.catalog.mounted;
+  Pages.catalog.mounted = function (sub) {
+    if (sub === 'images') return Pages.images.mounted();
+    if (_catMounted) _catMounted.apply(this, arguments);
+    if (!S.stats) Img.refresh().then(fillThumbs).catch(() => { }); else fillThumbs();
+  };
+  const _route = App.route;
+  App.route = function () { const r = _route.apply(this, arguments); return r.tab === 'images' ? { tab: 'catalog', sub: 'images', arg: '' } : r; };
+  if (location.hash === '#/images') location.replace('#/catalog/images');
+
+  const mgKey = () => App.state.imgKey, mgItem = () => Cat.get(mgKey());
+  const mgPaint = async () => {
+    const box = document.getElementById('imgMgPrev'); if (!box) return; const u = await Img.url(mgKey(), 'f'), m = S.metas && S.metas.get(mgKey());
+    box.innerHTML = u ? `<img src="${u}" style="max-width:220px;max-height:220px;border:1px solid #dcebe5;border-radius:10px;background:#fff">` : '<span>لا توجد صورة لهذا الدواء</span>';
+    const info = document.getElementById('imgMgInfo'); if (info) info.textContent = m && m.hash ? 'المصدر: ' + (SRC_L[m.source] || m.source || '') + (m.fetchedAt ? ' · ' + m.fetchedAt.slice(0, 10) : '') : '';
+  };
+  const mgDone = async (msg) => { await Img.refresh(); fillThumbs(true); await mgPaint(); if (msg) UI.toast(msg); };
+  Actions.imgManage = el => {
+    if (!Perm.edit()) return Perm.denied('إدارة صور الأدوية'); const c = Cat.get(el.dataset.id); if (!c) return; App.state.imgKey = c.id;
+    UI.modal({ title: 'صورة الدواء — ' + c.brand, noSubmit: true, body: `<div id="imgMgPrev" style="text-align:center;margin-bottom:8px"></div><small id="imgMgInfo"></small>
+      <div class="toolbar" style="margin:10px 0"><label class="btn sm">📷 رفع / استبدال صورة<input type="file" accept="image/*" data-change="imgFile" hidden></label><button type="button" class="btn sm red" data-act="imgDel">🗑 حذف الصورة</button></div>
+      <div class="toolbar"><input class="inp" id="imgMgUrl" dir="ltr" placeholder="أو الصق رابط صورة https://…" style="flex:1"><button type="button" class="btn sm" data-act="imgUrl">إضافة من الرابط</button></div>
+      <small>يمكنك أيضاً لصق صورة من الحافظة (Ctrl+V). ارفع صورة هذا الدواء نفسه فقط (نفس التركيز والشركة والعبوة). تُحفظ الصورة مرتبطة بسجل الدواء وتظهر في البحث والقائمة.</small>` });
+    setTimeout(mgPaint, 30);
+  };
+  const mgSet = async (blob, source, url) => { const c = mgItem(); if (!c) return; try { await Img.setBlob(c.id, c.brand, blob, source, url); Repo.audit && Repo.audit('صورة دواء', c.brand + ' — إضافة/استبدال'); await mgDone('تم ربط الصورة بالدواء'); } catch (e) { UI.toast(e.message || 'فشل حفظ الصورة', 'err'); } };
+  Actions.imgFile = el => { if (!Perm.edit()) return Perm.denied('رفع صورة'); const f = el.files && el.files[0]; if (f) mgSet(f, 'manual'); };
+  Actions.imgUrl = async () => {
+    if (!Perm.edit()) return Perm.denied('إضافة صورة'); const u = (document.getElementById('imgMgUrl').value || '').trim(); if (!/^https?:\/\//.test(u)) return UI.toast('أدخل رابطاً صحيحاً يبدأ بـ http', 'err');
+    try { const r = await fetch(u); if (!r.ok) throw 0; const b = await r.blob(); if (!/^image\//.test(b.type)) throw 0; await mgSet(b, 'manual', u); } catch (e) { UI.toast('تعذّر تنزيل الصورة من الرابط (قد يمنعها الموقع) — ارفعها كملف', 'err'); }
+  };
+  Actions.imgDel = () => {
+    if (!Perm.edit()) return Perm.denied('حذف صورة'); const c = mgItem(); if (!c) return;
+    Img.remove(c.id).then(() => { Repo.audit && Repo.audit('صورة دواء', c.brand + ' — حذف'); mgPaint(); UI.toast('حُذفت صورة الدواء'); });
+  };
+  document.addEventListener('paste', e => {
+    if (!document.getElementById('imgMgPrev')) return; const it = [...(e.clipboardData && e.clipboardData.items || [])].find(x => /^image\//.test(x.type)); if (it && Perm.edit()) { e.preventDefault(); mgSet(it.getAsFile(), 'manual'); }
+  });
+  setTimeout(() => { Img.refresh().then(fillThumbs).catch(() => { }); }, 600);
 })();
